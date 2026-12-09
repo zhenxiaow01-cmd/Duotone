@@ -54,6 +54,7 @@ final class UnifiedPlayerController: ObservableObject {
     @AppStorage("preferLosslessCrossSource") var preferLosslessCrossSource: Bool = true
 
     var onTrackPlayed: ((UnifiedTrack) -> Void)?
+    var fallbackTracksProvider: (() -> [UnifiedTrack])?
 
     let appleBridge = AppleMusicWebBridge.shared
     let neteaseEngine = NativeAVPlayerEngine()
@@ -126,11 +127,25 @@ final class UnifiedPlayerController: ObservableObject {
         updateNowPlayingInfo()
     }
 
-    func nextTrack() {
-        guard !queue.isEmpty else { return }
-        if repeatMode == .one, let currentTrack {
+    func nextTrack(userInitiated: Bool = true) {
+        ensureQueuePopulated()
+        guard !queue.isEmpty else {
+            showBanner("暂无可切换的下一首，请先从歌单或搜索播放歌曲")
+            return
+        }
+        if !userInitiated && repeatMode == .one, let currentTrack {
             startTrack(currentTrack)
             return
+        }
+        if queue.count == 1 {
+            // Try appending more tracks from library recommendations so Next actually changes song
+            if let extras = fallbackTracksProvider?(), !extras.isEmpty {
+                let currentId = currentTrack?.id
+                let newOnes = extras.filter { $0.id != currentId }
+                if !newOnes.isEmpty {
+                    queue.append(contentsOf: newOnes)
+                }
+            }
         }
         if shuffleEnabled && queue.count > 1 {
             var nextIdx = Int.random(in: 0..<queue.count)
@@ -138,7 +153,7 @@ final class UnifiedPlayerController: ObservableObject {
             currentIndex = nextIdx
         } else if currentIndex + 1 < queue.count {
             currentIndex += 1
-        } else if repeatMode == .all {
+        } else if repeatMode == .all || userInitiated {
             currentIndex = 0
         } else {
             pause()
@@ -148,6 +163,7 @@ final class UnifiedPlayerController: ObservableObject {
     }
 
     func previousTrack() {
+        ensureQueuePopulated()
         guard !queue.isEmpty else { return }
         if currentTime > 3.5 {
             seek(to: 0)
@@ -155,10 +171,35 @@ final class UnifiedPlayerController: ObservableObject {
         }
         if currentIndex > 0 {
             currentIndex -= 1
-        } else if repeatMode == .all {
+        } else {
             currentIndex = queue.count - 1
         }
         startTrack(queue[currentIndex])
+    }
+
+    private func ensureQueuePopulated() {
+        if queue.count > 1 { return }
+        guard let fallback = fallbackTracksProvider?(), !fallback.isEmpty else { return }
+        var combined: [UnifiedTrack] = []
+        var seen = Set<String>()
+        if let cur = currentTrack {
+            combined.append(cur)
+            seen.insert(cur.id)
+        }
+        for t in queue where seen.insert(t.id).inserted {
+            combined.append(t)
+        }
+        for t in fallback where seen.insert(t.id).inserted {
+            combined.append(t)
+        }
+        if !combined.isEmpty {
+            queue = combined
+            if let curId = currentTrack?.id, let idx = queue.firstIndex(where: { $0.id == curId }) {
+                currentIndex = idx
+            } else {
+                currentIndex = 0
+            }
+        }
     }
 
     func seek(to seconds: TimeInterval) {
@@ -207,10 +248,17 @@ final class UnifiedPlayerController: ObservableObject {
         }
     }
 
-    func restoreLastTrackIfIdle(_ track: UnifiedTrack) {
+    func restoreLastTrackIfIdle(_ track: UnifiedTrack, initialQueue: [UnifiedTrack] = []) {
         guard currentTrack == nil else { return }
         currentTrack = track
         duration = track.duration
+        if !initialQueue.isEmpty {
+            queue = initialQueue
+            currentIndex = initialQueue.firstIndex(where: { $0.id == track.id }) ?? 0
+        } else {
+            queue = [track]
+            currentIndex = 0
+        }
         loadLyrics(for: track, forceRefresh: false)
     }
 
@@ -476,7 +524,7 @@ final class UnifiedPlayerController: ObservableObject {
         }
         neteaseEngine.onTrackEnded = { [weak self] in
             guard let self, self.activeAudioPlatform == .netease else { return }
-            self.nextTrack()
+            self.nextTrack(userInitiated: false)
         }
 
         appleBridge.onTimeUpdate = { [weak self] cur, dur in
@@ -494,7 +542,7 @@ final class UnifiedPlayerController: ObservableObject {
         }
         appleBridge.onTrackEnded = { [weak self] in
             guard let self, self.activeAudioPlatform == .appleMusic else { return }
-            self.nextTrack()
+            self.nextTrack(userInitiated: false)
         }
     }
 

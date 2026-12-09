@@ -26,7 +26,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.duotone.music
-        MARKETING_VERSION: "3.1.1"
+        MARKETING_VERSION: "4.0.0"
         CURRENT_PROJECT_VERSION: "1"
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -56,11 +56,13 @@ targets:
         NSLocalNetworkUsageDescription: "在局域网内开启登录扫码页，便于在电脑浏览器中扫码登录网易云音乐，账号凭证仅保存在本机。"
         NSBonjourServices:
           - _duotone-login._tcp
-        UIRequiresFullScreen: false
         UIApplicationSupportsIndirectInputEvents: true
         CADisableMinimumFrameDurationOnPhone: true
         UILaunchScreen:
           UIColorName: LaunchBackground
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+          UISceneConfigurations: {}
 schemes:
   Duotone:
     build:

@@ -4,31 +4,43 @@ import SwiftUI
 import UIKit
 import simd
 
-/// Authentic MineRadio 3D Particle Formations rendered at 120Hz via GPU `MTLPrimitiveType.point`.
+/// 6 MineRadio & YinDuo 120Hz GPU Visual Presets (including ported Sonic Topography!).
 public enum ShaderStagePreset: Int, CaseIterable, Identifiable, Codable, Sendable {
     case coverRelief = 0
-    case planetOrbit = 1
-    case vinylVortex = 2
-    case starRiver = 3
+    case sonicTopography = 1
+    case planetOrbit = 2
+    case vinylVortex = 3
+    case starRiver = 4
+    case inkRipple = 5
 
     public var id: Int { rawValue }
 
     public var title: String {
         switch self {
         case .coverRelief: return "封面粒子"
+        case .sonicTopography: return "声景地形"
         case .planetOrbit: return "3D 星球"
         case .vinylVortex: return "唱片漩涡"
         case .starRiver: return "粒子星河"
+        case .inkRipple: return "水墨涟漪"
         }
     }
 
     public var iconName: String {
         switch self {
         case .coverRelief: return "circle.grid.3x3.fill"
+        case .sonicTopography: return "mountain.2.fill"
         case .planetOrbit: return "globe.asia.australia.fill"
         case .vinylVortex: return "opticaldisc"
         case .starRiver: return "sparkles"
+        case .inkRipple: return "drop.halffull"
         }
+    }
+
+    public func nextPreset() -> ShaderStagePreset {
+        let all = Self.allCases
+        let idx = all.firstIndex(of: self) ?? 0
+        return all[(idx + 1) % all.count]
     }
 }
 

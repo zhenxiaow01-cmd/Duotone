@@ -3,11 +3,11 @@ import DuotoneShaders
 import SwiftUI
 import UIKit
 
-/// Authentic MineRadio open center stage:
-/// - `.particleStage`: 100% open pitch-black 3D space showcasing the 14,400-particle Metal album cover
-///   (drag anywhere to orbit 3D particles!) with whisper-clean floating live lyrics at the bottom edge.
-/// - `.lyricsStage`: Full-bleed MineRadio 3D spatial verbatim lyrics floating in deep dark space.
-/// - `.vinylAtelier`: Minimalist matte obsidian vinyl deck suspended in pure dark space.
+/// Authentic MineRadio open center stage with zero particle-text overlap:
+/// - `.particleStage`: Open 3D Metal stage (14,400-point Cover Relief / Sonic Topography / 3D Planet /
+///   Vinyl Vortex / Star River / Ink Ripple) with clean bottom-anchored live lyrics only (never overlapping artwork!).
+/// - `.lyricsStage`: Full-bleed MineRadio 3D spatial verbatim lyrics floating in pitch-black space.
+/// - `.vinylAtelier`: Minimalist obsidian Hi-Fi vinyl deck suspended in deep dark space.
 struct VisualStageCenterpiece: View {
     let track: UnifiedTrack?
     let artwork: UIImage?
@@ -38,15 +38,12 @@ struct VisualStageCenterpiece: View {
         Group {
             switch stageMode {
             case .particleStage:
-                // Open transparent window over the 14,400-point 3D Metal Cover Particle Cloud!
-                // Touch gestures pass directly through to MetalStageView for 3D orbit & particle repulsion.
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
                         .allowsHitTesting(false)
 
-                    if availableSize.height >= 160 {
+                    if activeLyricLine != nil || isLoadingLyrics {
                         floatingMineRadioLyric
-                            .padding(.bottom, 10)
                     }
                 }
                 .transition(.opacity)
@@ -64,7 +61,7 @@ struct VisualStageCenterpiece: View {
                 .transition(.opacity)
 
             case .vinylAtelier:
-                VStack(spacing: 8) {
+                VStack(spacing: 6) {
                     VinylAtelierView(
                         artwork: artwork,
                         isPlaying: isPlaying,
@@ -72,13 +69,13 @@ struct VisualStageCenterpiece: View {
                         accentColor: DuotoneDesign.cyanAccent,
                         availableSize: CGSize(
                             width: availableSize.width,
-                            height: max(120, availableSize.height - (availableSize.height >= 240 ? 64 : 0))
+                            height: max(120, availableSize.height - (activeLyricLine != nil && availableSize.height >= 240 ? 58 : 0))
                         )
                     )
                     .rotation3DEffect(.degrees(tilt.tiltX * 6.5), axis: (x: 0, y: 1, z: 0), perspective: 0.65)
                     .rotation3DEffect(.degrees(-tilt.tiltY * 5.0), axis: (x: 1, y: 0, z: 0), perspective: 0.65)
 
-                    if availableSize.height >= 240 {
+                    if activeLyricLine != nil && availableSize.height >= 240 {
                         floatingMineRadioLyric
                     }
                 }
@@ -89,41 +86,42 @@ struct VisualStageCenterpiece: View {
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: stageMode)
     }
 
-    /// Pure frameless MineRadio floating subtitle hovering quietly in dark space above the player bar.
+    /// Crisp bottom-scrimmed live bilingual lyric (never overlaps the 3D portrait!).
     private var floatingMineRadioLyric: some View {
         Button(action: onTapLyrics) {
-            VStack(spacing: 4) {
+            VStack(spacing: 3) {
                 if let active = activeLyricLine {
                     Text(active.text)
-                        .font(.system(size: 16, weight: .semibold, design: .rounded))
+                        .font(.system(size: 15.5, weight: .semibold, design: .rounded))
                         .foregroundStyle(DuotoneDesign.ink)
                         .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .shadow(color: DuotoneDesign.cyanAccent.opacity(0.32), radius: 10)
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                        .lineLimit(1)
+                        .shadow(color: .black.opacity(0.85), radius: 6, y: 2)
+                        .shadow(color: DuotoneDesign.cyanAccent.opacity(0.28), radius: 10)
 
                     if let trans = active.translation, !trans.isEmpty {
                         Text(trans)
                             .font(.system(size: 12, weight: .regular))
-                            .foregroundStyle(DuotoneDesign.champagne.opacity(0.86))
+                            .foregroundStyle(DuotoneDesign.champagne.opacity(0.9))
                             .lineLimit(1)
+                            .shadow(color: .black.opacity(0.85), radius: 4, y: 1)
                     }
                 } else if isLoadingLyrics {
-                    Text("正在同步全平台歌词...")
-                        .font(.system(size: 12, weight: .medium))
+                    Text("正在匹配全平台同步歌词...")
+                        .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(DuotoneDesign.muted)
-                } else if track != nil {
-                    Text("拖动画面可 3D 旋转封面粒子 · 轻点查看歌词")
-                        .font(.system(size: 11.5, weight: .regular))
-                        .foregroundStyle(DuotoneDesign.muted.opacity(0.75))
-                } else {
-                    Text("PRIVATE VISUAL RADIO · 拖动画布探索 3D 粒子")
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .foregroundStyle(DuotoneDesign.muted.opacity(0.65))
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 8)
+            .background(
+                LinearGradient(
+                    colors: [.clear, DuotoneDesign.obsidian.opacity(0.72), DuotoneDesign.obsidian.opacity(0.85)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

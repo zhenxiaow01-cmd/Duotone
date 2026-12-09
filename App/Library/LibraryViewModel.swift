@@ -34,8 +34,15 @@ final class LibraryViewModel: ObservableObject {
         UnifiedPlayerController.shared.onTrackPlayed = { [weak self] track in
             self?.recordRecentPlay(track)
         }
+        UnifiedPlayerController.shared.fallbackTracksProvider = { [weak self] in
+            guard let self else { return [] }
+            return self.allDiscoverableTracks()
+        }
         if let lastPlayed = snapshot.recentTracks.first {
-            UnifiedPlayerController.shared.restoreLastTrackIfIdle(lastPlayed)
+            UnifiedPlayerController.shared.restoreLastTrackIfIdle(
+                lastPlayed,
+                initialQueue: snapshot.recentTracks + snapshot.favoriteTracks
+            )
         }
 
         // Provide an inviting starter hybrid playlist if user opens Duotone for the very first time
@@ -342,6 +349,18 @@ final class LibraryViewModel: ObservableObject {
             if i < b.count { result.append(b[i]) }
         }
         return result
+    }
+
+    func allDiscoverableTracks() -> [UnifiedTrack] {
+        var combined: [UnifiedTrack] = []
+        var seen = Set<String>()
+        let pools = [dailyRecommendations, favoriteTracks, recentTracks] + hybridPlaylists.map(\.tracks)
+        for pool in pools {
+            for t in pool where seen.insert(t.id).inserted {
+                combined.append(t)
+            }
+        }
+        return combined
     }
 
     func recordRecentPlay(_ track: UnifiedTrack) {

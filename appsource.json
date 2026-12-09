@@ -1,21 +1,21 @@
 {
   "name": "双韵 Duotone 官方源",
   "identifier": "com.duotone.source",
-  "subtitle": "Apple Music × 网易云双源聚合 · MineRadio 3D 封面粒子 · Hi-Res 无损 · iPhone Duo 原生客户端",
+  "subtitle": "Apple Music × 网易云双源无损 · MineRadio 3D 粒子 & 声景地形 · iPhone Duo 真全屏双栏",
   "iconURL": "https://raw.githubusercontent.com/zhenxiaow01-cmd/Duotone/main/App/Assets.xcassets/AppIcon.appiconset/AppIcon-Default.png",
   "apps": [
     {
       "name": "双韵",
       "bundleIdentifier": "com.duotone.music",
       "developerName": "Duotone",
-      "version": "3.1.1",
+      "version": "4.0.0",
       "versionDate": "2026-12-09",
-      "versionDescription": "v3.1.1 旗舰正式版（MineRadio 复刻 + Hi-Res 无损 + 6 项深度排雷）：1) 全新 14,400 点 Metal GPU 3D 专辑封面粒子引擎 + 深空冷黑/冰青烟熏玻璃单底栏 + iPhone Duo 三姿态粒子避让折痕；2) 原生 FLAC 超清母带/Hi-Res/无损阶梯优选 + 跨平台无损音质优先 + 96kHz 高保真音频会话；3) 提前修复 6 项深层 Bug：Apple Music 登录后自动重挂隐藏宿主防停播、冷启动队列自动补播、网易云与 Apple Music 长歌单全量分页拉取、红心收藏支持直接应用 AI 排歌、沉浸模式独立防冲突退出按钮、锁屏时长实时同步。",
-      "downloadURL": "https://github.com/zhenxiaow01-cmd/Duotone/releases/download/v3.1.1/Duotone-unsigned.ipa",
-      "localizedDescription": "专为 iPhone Duo 折叠屏与 iOS 27.2 打造的 Apple Music × 网易云双源无损聚合播放器，原生复刻 MineRadio 14,400 点 3D 封面粒子舞台与 AI 智能排歌导演台。",
+      "versionDescription": "v4.0.0 iPhone Duo 满屏双栏彻底修复 + MineRadio 声景地形大招版：1) 补齐 UIApplicationSceneManifest 多场景声明并重构为原生 HStack/VStack 满屏分栏，彻底修复展开内屏只占左上角与右侧黑空问题（展开横屏左55%舞台+右45%常驻歌词/歌单/AI面板，展开竖屏上54%舞台+下46%常驻面板）；2) 修复点击下一首/上一首无反应（自动从日推/红心/歌单/最近播放补齐队列，手动切歌不再被单曲循环锁死）；3) 移植 MineRadio 招牌「声景地形（Sonic Topography 3D脉冲山脉+流星雨）」+ 5 轨流光星河 + 64 段全息频谱环 + 水墨涟漪共 6 套 120Hz 视觉大招，顶栏一键秒切；4) 消除粒子与提示字重叠，保留 Hi-Res/FLAC 无损音质与跨平台无损优选。",
+      "downloadURL": "https://github.com/zhenxiaow01-cmd/Duotone/releases/download/v4.0.0/Duotone-unsigned.ipa",
+      "localizedDescription": "专为 iPhone Duo 折叠屏与 iOS 27.2 打造的 Apple Music × 网易云双源无损音乐播放器，原生融合 MineRadio 14,400 点 3D 封面粒子、声景地形与 AI 智能排歌。",
       "iconURL": "https://raw.githubusercontent.com/zhenxiaow01-cmd/Duotone/main/App/Assets.xcassets/AppIcon.appiconset/AppIcon-Default.png",
       "tintColor": "00F5D4",
-      "size": 7800000
+      "size": 7820000
     }
   ]
 }
