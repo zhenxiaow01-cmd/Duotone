@@ -56,8 +56,9 @@ final class LanLoginServer: ObservableObject {
         accessURLString = nil
     }
 
-    private func handle(connection: NWConnection) {
-        connection.start(queue: queue)
+    nonisolated private func handle(connection: NWConnection) {
+        let localQueue = DispatchQueue(label: "com.duotone.lanlogin.conn")
+        connection.start(queue: localQueue)
         connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { [weak self] _, _, _, _ in
             Task { @MainActor in
                 let qr = self?.currentQRURL ?? ""

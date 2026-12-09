@@ -137,10 +137,11 @@ final class NativeAVPlayerEngine {
     private func attachObservers(to player: AVPlayer, item: AVPlayerItem) {
         let interval = CMTime(seconds: 0.2, preferredTimescale: 600)
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self, weak item] time in
-            guard let self, let item else { return }
             let cur = time.seconds.isFinite ? time.seconds : 0
-            let dur = item.duration.seconds.isFinite ? item.duration.seconds : 0
-            self.onTimeUpdate?(cur, dur)
+            let dur = (item?.duration.seconds ?? 0).isFinite ? (item?.duration.seconds ?? 0) : 0
+            Task { @MainActor [weak self] in
+                self?.onTimeUpdate?(cur, dur)
+            }
         }
 
         endObserver = NotificationCenter.default.addObserver(

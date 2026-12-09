@@ -157,7 +157,7 @@ struct DualAccountLoginView: View {
                 }
             }
 
-            if let profile = libraryVM.neteaseProfile {
+            if libraryVM.neteaseProfile != nil {
                 HStack {
                     Text("已同步 \(libraryVM.neteasePlaylists.count) 个歌单 · 支持官方逐字歌词与高音质")
                         .font(.system(size: 12))

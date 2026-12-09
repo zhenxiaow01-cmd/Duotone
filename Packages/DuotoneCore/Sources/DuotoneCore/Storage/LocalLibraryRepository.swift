@@ -11,6 +11,18 @@ public actor LocalLibraryRepository {
         public var recentTracks: [UnifiedTrack]
         public var aiConfig: AIConfiguration
 
+        public init(
+            hybridPlaylists: [UnifiedPlaylist],
+            favoriteTracks: [UnifiedTrack],
+            recentTracks: [UnifiedTrack],
+            aiConfig: AIConfiguration
+        ) {
+            self.hybridPlaylists = hybridPlaylists
+            self.favoriteTracks = favoriteTracks
+            self.recentTracks = recentTracks
+            self.aiConfig = aiConfig
+        }
+
         public static let empty = Snapshot(
             hybridPlaylists: [],
             favoriteTracks: [],
