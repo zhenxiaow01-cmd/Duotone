@@ -6,6 +6,7 @@ import UIKit
 @MainActor
 final class LibraryViewModel: ObservableObject {
     @Published var neteaseProfile: AccountProfile?
+    @Published var neteaseSyncError: String?
     @Published var appleMusicConnected: Bool = false
 
     @Published var hybridPlaylists: [UnifiedPlaylist] = []
@@ -46,24 +47,34 @@ final class LibraryViewModel: ObservableObject {
     }
 
     func syncNetEaseLibrary() async {
-        guard await NetEaseClient.shared.isLoggedIn else { return }
+        guard await NetEaseClient.shared.isLoggedIn else {
+            neteaseSyncError = "未捕获到网易云登录凭证（MUSIC_U）"
+            return
+        }
         isSyncing = true
+        neteaseSyncError = nil
         defer { isSyncing = false }
 
         do {
             let profile = try await NetEaseClient.shared.fetchProfile()
             self.neteaseProfile = profile
 
-            async let playlistsTask = NetEaseClient.shared.fetchUserPlaylists(userId: profile.userId)
-            async let dailyTask = NetEaseClient.shared.fetchDailyRecommendations()
-            async let likedIdsTask = NetEaseClient.shared.fetchLikedSongIds(userId: profile.userId)
+            // Load secondary shelves independently so a single API hiccup never invalidates login state
+            async let playlistsTask = try? NetEaseClient.shared.fetchUserPlaylists(userId: profile.userId)
+            async let dailyTask = try? NetEaseClient.shared.fetchDailyRecommendations()
+            async let likedIdsTask = try? NetEaseClient.shared.fetchLikedSongIds(userId: profile.userId)
 
-            let (playlists, daily, likedIds) = try await (playlistsTask, dailyTask, likedIdsTask)
-            self.neteasePlaylists = playlists
-            self.favoriteIdSet.formUnion(likedIds)
-            mergeRecommendations(daily)
+            if let playlists = await playlistsTask {
+                self.neteasePlaylists = playlists
+            }
+            if let daily = await dailyTask, !daily.isEmpty {
+                mergeRecommendations(daily)
+            }
+            if let likedIds = await likedIdsTask {
+                self.favoriteIdSet.formUnion(likedIds)
+            }
         } catch {
-            // Keep cached profile if offline
+            self.neteaseSyncError = error.localizedDescription
         }
     }
 

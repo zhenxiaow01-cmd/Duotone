@@ -9,6 +9,7 @@ struct DualAccountLoginView: View {
     @ObservedObject var appleBridge = AppleMusicWebBridge.shared
     @StateObject private var lanServer = LanLoginServer()
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var showAppleWebSheet = false
     @State private var qrKey: String = ""
@@ -53,6 +54,11 @@ struct DualAccountLoginView: View {
             }
             .onDisappear {
                 stopPollingAndServer()
+            }
+            .onChange(of: scenePhase) { _, newPhase in
+                if newPhase == .active && !qrKey.isEmpty && libraryVM.neteaseProfile == nil {
+                    Task { await checkQROnce() }
+                }
             }
         }
         .preferredColorScheme(.dark)
@@ -246,19 +252,34 @@ struct DualAccountLoginView: View {
                         }
 
                         if let urlStr = lanServer.accessURLString {
-                            HStack {
-                                Text(urlStr)
-                                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                                    .foregroundStyle(DuotoneDesign.champagne)
-                                Spacer()
-                                Button("复制") {
-                                    UIPasteboard.general.string = urlStr
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text(urlStr)
+                                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                                        .foregroundStyle(DuotoneDesign.champagne)
+                                    Spacer()
+                                    Button("复制") {
+                                        UIPasteboard.general.string = urlStr
+                                    }
+                                    .font(.system(size: 12, weight: .semibold))
                                 }
-                                .font(.system(size: 12, weight: .semibold))
+                                Text("请确保电脑与手机连接同一 Wi-Fi，并在系统弹窗中允许「本地网络」权限；页面停留期间将保持亮屏。")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.white.opacity(0.5))
                             }
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
                             .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
+                        }
+                        if let srvErr = lanServer.serverError {
+                            Text(srvErr)
+                                .font(.system(size: 11))
+                                .foregroundStyle(.orange)
+                        }
+                        if let syncErr = libraryVM.neteaseSyncError {
+                            Text("同步提示：\(syncErr)")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.orange)
                         }
                     }
 
@@ -314,49 +335,79 @@ struct DualAccountLoginView: View {
         }
     }
 
-    // MARK: - QR Polling
+    // MARK: - QR Polling (Background-Resilient)
 
     private func startNetEaseQRLogin() {
         pollTask?.cancel()
         savedPhotoToast = nil
+        lanServer.isAuthorized = false
         qrStatusText = "正在向网易云申请二维码..."
 
         pollTask = Task {
             do {
                 let (key, url) = try await NetEaseClient.shared.createQRKey()
                 self.qrKey = key
-                self.qrImage = makeQRCodeImage(from: url)
-                self.lanServer.currentQRURL = url
+                let img = makeQRCodeImage(from: url)
+                self.qrImage = img
+                self.lanServer.updateQR(image: img)
                 self.qrStatusText = "请使用网易云音乐 App 扫码"
                 self.lanServer.statusLabel = self.qrStatusText
 
                 while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(2.2))
-                    let status = try await NetEaseClient.shared.pollQRStatus(key: key)
-                    switch status {
-                    case .waitingForScan:
-                        self.qrStatusText = "等待扫码中..."
-                    case .waitingConfirm(let nick, _):
-                        self.qrStatusText = "已扫码（\(nick ?? "用户")），请在手机上点确认"
-                    case .authorized:
-                        self.qrStatusText = "登录成功，正在同步曲库..."
-                        self.lanServer.statusLabel = "登录成功！"
-                        await libraryVM.syncNetEaseLibrary()
-                        self.lanServer.stop()
-                        return
-                    case .expired:
-                        self.qrStatusText = "二维码已过期，请点击刷新"
-                        self.lanServer.statusLabel = "二维码已过期"
-                        return
-                    case .unknown(_, let msg):
-                        self.qrStatusText = msg.isEmpty ? "等待状态更新..." : msg
-                    }
-                    self.lanServer.statusLabel = self.qrStatusText
+                    try? await Task.sleep(for: .seconds(2.0))
+                    if Task.isCancelled { return }
+                    let finished = await checkQROnce()
+                    if finished { return }
                 }
             } catch {
                 self.qrStatusText = "申请二维码失败：\(error.localizedDescription)"
             }
         }
+    }
+
+    /// Polls QR status once; resilient to transient network drops when user switches to NetEase App to scan.
+    /// Returns `true` when polling should terminate (authorized or expired).
+    @discardableResult
+    private func checkQROnce() async -> Bool {
+        guard !qrKey.isEmpty else { return false }
+        do {
+            let status = try await NetEaseClient.shared.pollQRStatus(key: qrKey)
+            switch status {
+            case .waitingForScan:
+                self.qrStatusText = "等待扫码中..."
+            case .waitingConfirm(let nick, _):
+                self.qrStatusText = "已扫码（\(nick ?? "用户")），请在网易云点确认"
+            case .authorized(let cookie):
+                self.lanServer.isAuthorized = true
+                if cookie.contains("MUSIC_U=") {
+                    self.qrStatusText = "授权成功，正在同步曲库..."
+                    self.lanServer.statusLabel = "登录成功！"
+                    await libraryVM.syncNetEaseLibrary()
+                    if libraryVM.neteaseProfile != nil {
+                        self.qrKey = ""
+                        self.lanServer.stop()
+                        return true
+                    } else {
+                        self.qrStatusText = "已获取凭证，同步资料失败：\(libraryVM.neteaseSyncError ?? "请重试")"
+                        return true
+                    }
+                } else {
+                    self.qrStatusText = "网易云已授权，但未返回 Cookie，请刷新二维码重试"
+                    return true
+                }
+            case .expired:
+                self.qrStatusText = "二维码已过期，请点击刷新"
+                self.lanServer.statusLabel = "二维码已过期"
+                return true
+            case .unknown(_, let msg):
+                self.qrStatusText = msg.isEmpty ? "等待状态更新..." : msg
+            }
+            self.lanServer.statusLabel = self.qrStatusText
+        } catch {
+            // Keep polling alive across app-switch background network pauses
+            self.qrStatusText = "正在重新检查授权状态..."
+        }
+        return false
     }
 
     private func stopPollingAndServer() {

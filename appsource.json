@@ -8,14 +8,14 @@
       "name": "双韵",
       "bundleIdentifier": "com.duotone.music",
       "developerName": "Duotone",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "versionDate": "2026-12-09",
-      "versionDescription": "首发 v1.0.0：同时登录 Apple Music（网页桥接，免付费开发者账号）与网易云音乐（本机/局域网扫码），支持跨平台红心收藏、混合歌单、多模型 AI 智能歌单编排与能量曲线对比、三大 120Hz Metal 高级视觉舞台（流光液态 × 精密黑胶 × 艺术舞台）以及 iOS 27.2 iPhone Duo 三姿态完整适配。",
-      "downloadURL": "https://github.com/zhenxiaow01-cmd/Duotone/releases/download/v1.0.0/Duotone-unsigned.ipa",
+      "versionDescription": "v1.0.1 真机实测修复：1) 修复网易云扫码授权后切回 App 轮询中断及 Cookie(MUSIC_U) 提取不全导致显示未登录的问题；2) 重构局域网扫码服务（持有连接防断开、跳过链路本地 IP、改用本机 Base64 内嵌二维码零外网依赖）；3) 精密黑胶唱盘改为精确测量真实剩余空间自适配直径，彻底解决外屏与分栏溢出问题。",
+      "downloadURL": "https://github.com/zhenxiaow01-cmd/Duotone/releases/download/v1.0.1/Duotone-unsigned.ipa",
       "localizedDescription": "专为 iPhone Duo 折叠屏与 iOS 27.2 打造的 Apple Music × 网易云双源音乐聚合播放器，内置 AI 智能排歌导演台与 120Hz Metal 视觉舞台（开源、非官方）。",
       "iconURL": "https://raw.githubusercontent.com/zhenxiaow01-cmd/Duotone/main/App/Assets.xcassets/AppIcon.appiconset/AppIcon-Default.png",
       "tintColor": "FA2D48",
-      "size": 4500000
+      "size": 7674874
     }
   ]
 }

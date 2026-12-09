@@ -3,18 +3,32 @@ import SwiftUI
 import UIKit
 
 /// Braun SK-4 / Teenage Engineering inspired precision Hi-Fi vinyl turntable deck.
-/// Features anisotropic vinyl grooves, articulated tonearm physics, and dual-channel LED VU meters.
+/// Self-sizes strictly inside `availableSize` so plinth, tonearm, and VU meter never overflow any screen or Duo posture.
 struct VinylAtelierView: View {
     let artwork: UIImage?
     let isPlaying: Bool
     let spectrum: AudioSpectrumFrame
     let accentColor: Color
-    var diameter: CGFloat = 260
+    var availableSize: CGSize
 
     @State private var rotationDegrees: Double = 0
 
+    private var showVUMeter: Bool {
+        availableSize.height >= 215 && availableSize.width >= 180
+    }
+
+    private var discDiameter: CGFloat {
+        let vuReserve: CGFloat = showVUMeter ? 62 : 0
+        let maxW = availableSize.width - 36
+        let maxH = availableSize.height - vuReserve - 28
+        return max(96, min(maxW, maxH, 236))
+    }
+
     var body: some View {
-        VStack(spacing: 18) {
+        let d = discDiameter
+        let deckSize = d + 20
+
+        VStack(spacing: 12) {
             ZStack {
                 // Brushed anodized aluminum plinth ring
                 Circle()
@@ -26,11 +40,11 @@ struct VinylAtelierView: View {
                                 Color(white: 0.04)
                             ],
                             center: .center,
-                            startRadius: diameter * 0.42,
-                            endRadius: diameter * 0.54
+                            startRadius: d * 0.42,
+                            endRadius: deckSize * 0.5
                         )
                     )
-                    .frame(width: diameter + 22, height: diameter + 22)
+                    .frame(width: deckSize, height: deckSize)
                     .overlay(
                         Circle()
                             .strokeBorder(
@@ -42,12 +56,12 @@ struct VinylAtelierView: View {
                                 lineWidth: 1.1
                             )
                     )
-                    .shadow(color: .black.opacity(0.65), radius: 24, x: 0, y: 14)
+                    .shadow(color: .black.opacity(0.6), radius: 18, x: 0, y: 10)
 
                 // Spinning vinyl disc
                 TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isPlaying)) { timeline in
                     let angle = isPlaying ? (timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 18.0) * 20.0) : rotationDegrees
-                    vinylDisc
+                    vinylDisc(diameter: d)
                         .rotationEffect(.degrees(angle))
                         .onChange(of: isPlaying) { _, playing in
                             if !playing {
@@ -56,24 +70,27 @@ struct VinylAtelierView: View {
                         }
                 }
 
-                // Articulated metallic tonearm (lifts off record on pause, settles into groove on play)
-                tonearm
-                    .frame(width: diameter + 34, height: diameter + 34, alignment: .topTrailing)
+                // Articulated metallic tonearm strictly contained inside deck bounds
+                tonearm(diameter: d)
+                    .frame(width: deckSize + 12, height: deckSize, alignment: .topTrailing)
             }
+            .frame(width: deckSize + 12, height: deckSize)
 
-            // Precision dual-channel amber/rose LED VU meter
-            PrecisionVUMeter(
-                leftLevel: spectrum.peakLeft,
-                rightLevel: spectrum.peakRight,
-                accent: accentColor
-            )
-            .frame(maxWidth: min(diameter + 10, 290))
+            if showVUMeter {
+                PrecisionVUMeter(
+                    leftLevel: spectrum.peakLeft,
+                    rightLevel: spectrum.peakRight,
+                    accent: accentColor
+                )
+                .frame(maxWidth: min(deckSize + 16, availableSize.width - 12, 270))
+            }
         }
+        .frame(width: availableSize.width, height: availableSize.height)
+        .clipped()
     }
 
-    private var vinylDisc: some View {
+    private func vinylDisc(diameter: CGFloat) -> some View {
         ZStack {
-            // Base obsidian vinyl body
             Circle()
                 .fill(
                     RadialGradient(
@@ -85,7 +102,6 @@ struct VinylAtelierView: View {
                 )
                 .frame(width: diameter, height: diameter)
 
-            // Anisotropic metallic sheen sweep
             Circle()
                 .fill(
                     AngularGradient(
@@ -104,15 +120,13 @@ struct VinylAtelierView: View {
                 )
                 .frame(width: diameter, height: diameter)
 
-            // Micro-grooves
-            ForEach(0..<10, id: \.self) { idx in
-                let ratio = 0.44 + Double(idx) * 0.055
+            ForEach(0..<9, id: \.self) { idx in
+                let ratio = 0.44 + Double(idx) * 0.06
                 Circle()
                     .strokeBorder(Color.white.opacity(idx % 3 == 0 ? 0.075 : 0.035), lineWidth: 0.6)
                     .frame(width: diameter * ratio, height: diameter * ratio)
             }
 
-            // Center album art label
             Group {
                 if let artwork {
                     Image(uiImage: artwork)
@@ -133,7 +147,6 @@ struct VinylAtelierView: View {
                     .strokeBorder(Color.white.opacity(0.30), lineWidth: 1.0)
             )
 
-            // Machined brass spindle pin
             Circle()
                 .fill(
                     RadialGradient(
@@ -143,14 +156,15 @@ struct VinylAtelierView: View {
                         endRadius: 8
                     )
                 )
-                .frame(width: 11, height: 11)
+                .frame(width: max(8, diameter * 0.045), height: max(8, diameter * 0.045))
                 .overlay(Circle().strokeBorder(.black.opacity(0.6), lineWidth: 0.8))
         }
     }
 
-    private var tonearm: some View {
-        ZStack(alignment: .top) {
-            // Pivot housing
+    private func tonearm(diameter: CGFloat) -> some View {
+        let pivotSize = max(18, diameter * 0.105)
+        let armLength = diameter * 0.43
+        return ZStack(alignment: .top) {
             Circle()
                 .fill(
                     LinearGradient(
@@ -159,13 +173,12 @@ struct VinylAtelierView: View {
                         endPoint: .bottomTrailing
                     )
                 )
-                .frame(width: 28, height: 28)
+                .frame(width: pivotSize, height: pivotSize)
                 .overlay(Circle().strokeBorder(.white.opacity(0.35), lineWidth: 0.8))
-                .shadow(color: .black.opacity(0.55), radius: 6, y: 3)
+                .shadow(color: .black.opacity(0.55), radius: 5, y: 2)
 
-            // Brushed aluminum arm shaft + cartridge head
             VStack(spacing: 0) {
-                Spacer().frame(height: 14)
+                Spacer().frame(height: pivotSize * 0.5)
                 RoundedRectangle(cornerRadius: 2)
                     .fill(
                         LinearGradient(
@@ -174,23 +187,22 @@ struct VinylAtelierView: View {
                             endPoint: .trailing
                         )
                     )
-                    .frame(width: 4.5, height: diameter * 0.46)
-                // Headshell cartridge
-                RoundedRectangle(cornerRadius: 3)
+                    .frame(width: max(3, diameter * 0.018), height: armLength)
+                RoundedRectangle(cornerRadius: 2.5)
                     .fill(Color(white: 0.18))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 3)
+                        RoundedRectangle(cornerRadius: 2.5)
                             .strokeBorder(DuotoneDesign.champagne.opacity(0.6), lineWidth: 0.8)
                     )
-                    .frame(width: 13, height: 22)
+                    .frame(width: max(9, diameter * 0.05), height: max(14, diameter * 0.085))
                     .rotationEffect(.degrees(18))
-                    .offset(x: -3, y: -2)
+                    .offset(x: -2, y: -2)
             }
-            .rotationEffect(.degrees(isPlaying ? 24 : 4), anchor: UnitPoint(x: 0.5, y: 0.08))
+            .rotationEffect(.degrees(isPlaying ? 23 : 5), anchor: UnitPoint(x: 0.5, y: 0.06))
             .animation(.spring(response: 0.65, dampingFraction: 0.76), value: isPlaying)
         }
-        .padding(.top, 6)
-        .padding(.trailing, 8)
+        .padding(.top, 2)
+        .padding(.trailing, 2)
         .allowsHitTesting(false)
     }
 }
@@ -201,38 +213,38 @@ struct PrecisionVUMeter: View {
     let rightLevel: Float
     let accent: Color
 
-    private let segmentCount = 20
+    private let segmentCount = 18
 
     var body: some View {
-        VStack(spacing: 5) {
+        VStack(spacing: 4) {
             channelRow(label: "L", level: leftLevel)
             channelRow(label: "R", level: rightLevel)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .liquidGlassCard(cornerRadius: 14)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .liquidGlassCard(cornerRadius: 12)
     }
 
     private func channelRow(label: String, level: Float) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 5) {
             Text(label)
                 .font(.system(size: 9, weight: .bold, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.55))
-                .frame(width: 10)
+                .frame(width: 9)
 
-            HStack(spacing: 3) {
+            HStack(spacing: 2.5) {
                 ForEach(0..<segmentCount, id: \.self) { idx in
                     let threshold = Float(idx + 1) / Float(segmentCount)
                     let lit = level >= threshold * 0.92
                     let segColor: Color = {
                         if idx >= segmentCount - 3 { return DuotoneDesign.appleRose }
-                        if idx >= segmentCount - 7 { return DuotoneDesign.champagne }
+                        if idx >= segmentCount - 6 { return DuotoneDesign.champagne }
                         return accent.opacity(0.92)
                     }()
                     RoundedRectangle(cornerRadius: 1.5)
                         .fill(lit ? segColor : Color.white.opacity(0.09))
-                        .frame(height: 5)
-                        .shadow(color: lit ? segColor.opacity(0.65) : .clear, radius: 3)
+                        .frame(height: 4.5)
+                        .shadow(color: lit ? segColor.opacity(0.65) : .clear, radius: 2.5)
                 }
             }
         }

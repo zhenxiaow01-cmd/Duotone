@@ -17,11 +17,11 @@ struct VisualStageCenterpiece: View {
     var onSeek: (TimeInterval) -> Void
 
     var body: some View {
-        let coverSide = min(availableSize.width * 0.72, availableSize.height * 0.62, 310)
+        let coverSide = max(110, min(availableSize.width - 36, availableSize.height - 24, 300))
         Group {
             switch stageMode {
             case .auraGlass:
-                auraCoverCard(side: max(150, coverSide))
+                auraCoverCard(side: coverSide)
                     .transition(.opacity.combined(with: .scale(scale: 0.95)))
             case .vinylAtelier:
                 VinylAtelierView(
@@ -29,7 +29,7 @@ struct VisualStageCenterpiece: View {
                     isPlaying: isPlaying,
                     spectrum: spectrum,
                     accentColor: accentColor,
-                    diameter: max(150, min(coverSide, 268))
+                    availableSize: availableSize
                 )
                 .transition(.opacity.combined(with: .scale(scale: 0.94)))
             case .shaderStage:
@@ -43,6 +43,7 @@ struct VisualStageCenterpiece: View {
                 .transition(.opacity)
             }
         }
+        .frame(width: availableSize.width, height: availableSize.height)
         .animation(.spring(response: 0.55, dampingFraction: 0.85), value: stageMode)
     }
 

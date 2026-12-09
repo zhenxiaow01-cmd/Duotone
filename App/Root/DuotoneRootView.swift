@@ -159,30 +159,30 @@ struct DuotoneRootView: View {
     // MARK: - Posture 1: Outer Display (5.4" Compact / Standard iPhone)
 
     private func compactOuterLayout(duo: DuoStageGeometry, safeArea: EdgeInsets) -> some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 10) {
             topChromeBar(showPostureToggle: true)
-                .padding(.top, max(safeArea.top, duo.topSafeInsetForCamera) + 6)
-                .padding(.horizontal, 18)
+                .padding(.top, max(safeArea.top, duo.topSafeInsetForCamera) + 4)
+                .padding(.horizontal, 16)
 
-            Spacer(minLength: 4)
+            GeometryReader { stageGeo in
+                VisualStageCenterpiece(
+                    track: player.currentTrack,
+                    artwork: colorExtractor.artworkImage,
+                    isPlaying: player.isPlaying,
+                    stageMode: stageMode.wrappedValue,
+                    spectrum: player.spectrum,
+                    accentColor: colorExtractor.accentColor,
+                    availableSize: stageGeo.size,
+                    lyrics: player.lyrics,
+                    currentTime: player.currentTime,
+                    onSeek: { player.seek(to: $0) }
+                )
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 12)
 
-            VisualStageCenterpiece(
-                track: player.currentTrack,
-                artwork: colorExtractor.artworkImage,
-                isPlaying: player.isPlaying,
-                stageMode: stageMode.wrappedValue,
-                spectrum: player.spectrum,
-                accentColor: colorExtractor.accentColor,
-                availableSize: CGSize(width: duo.stageRect.width - 32, height: duo.stageRect.height * 0.44),
-                lyrics: player.lyrics,
-                currentTime: player.currentTime,
-                onSeek: { player.seek(to: $0) }
-            )
-
-            Spacer(minLength: 4)
-
-            transportConsole(compact: false)
-                .padding(.horizontal, 18)
+            transportConsole(compact: duo.canvasSize.height < 720)
+                .padding(.horizontal, 16)
 
             // Bottom Liquid Glass Dock
             HStack(spacing: 0) {
@@ -218,31 +218,31 @@ struct DuotoneRootView: View {
     private func splitEditorialLayout(duo: DuoStageGeometry, safeArea: EdgeInsets) -> some View {
         ZStack(alignment: .topLeading) {
             // Left Pane: Luxury Visual Stage + Transport Controls
-            VStack(spacing: 16) {
+            VStack(spacing: 12) {
                 topChromeBar(showPostureToggle: true)
                     .padding(.top, max(safeArea.top, 14))
-                    .padding(.horizontal, 18)
+                    .padding(.horizontal, 16)
 
-                Spacer(minLength: 6)
+                GeometryReader { stageGeo in
+                    VisualStageCenterpiece(
+                        track: player.currentTrack,
+                        artwork: colorExtractor.artworkImage,
+                        isPlaying: player.isPlaying,
+                        stageMode: stageMode.wrappedValue,
+                        spectrum: player.spectrum,
+                        accentColor: colorExtractor.accentColor,
+                        availableSize: stageGeo.size,
+                        lyrics: player.lyrics,
+                        currentTime: player.currentTime,
+                        onSeek: { player.seek(to: $0) }
+                    )
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.horizontal, 10)
 
-                VisualStageCenterpiece(
-                    track: player.currentTrack,
-                    artwork: colorExtractor.artworkImage,
-                    isPlaying: player.isPlaying,
-                    stageMode: stageMode.wrappedValue,
-                    spectrum: player.spectrum,
-                    accentColor: colorExtractor.accentColor,
-                    availableSize: CGSize(width: duo.stageRect.width - 28, height: duo.stageRect.height * 0.48),
-                    lyrics: player.lyrics,
-                    currentTime: player.currentTime,
-                    onSeek: { player.seek(to: $0) }
-                )
-
-                Spacer(minLength: 6)
-
-                transportConsole(compact: false)
-                    .padding(.horizontal, 18)
-                    .padding(.bottom, max(safeArea.bottom, 16))
+                transportConsole(compact: duo.stageRect.height < 640)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, max(safeArea.bottom, 14))
             }
             .frame(width: duo.stageRect.width, height: duo.stageRect.height)
             .offset(x: duo.stageRect.minX, y: duo.stageRect.minY)

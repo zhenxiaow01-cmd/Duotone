@@ -32,11 +32,23 @@ public actor NetEaseClient {
     public static let shared = NetEaseClient()
 
     private let session: URLSession
+    private let cookieStorage: HTTPCookieStorage
     private var cookieString: String
     private let userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
 
-    public init(session: URLSession = .shared, initialCookie: String? = nil) {
-        self.session = session
+    public init(session: URLSession? = nil, initialCookie: String? = nil) {
+        let storage = HTTPCookieStorage()
+        storage.cookieAcceptPolicy = .always
+        self.cookieStorage = storage
+        if let session {
+            self.session = session
+        } else {
+            let config = URLSessionConfiguration.ephemeral
+            config.httpCookieStorage = storage
+            config.httpShouldSetCookies = true
+            config.httpCookieAcceptPolicy = .always
+            self.session = URLSession(configuration: config)
+        }
         self.cookieString = initialCookie ?? KeychainStore.shared.get(.neteaseCookie) ?? ""
     }
 
@@ -52,6 +64,9 @@ public actor NetEaseClient {
 
     public func logout() {
         self.cookieString = ""
+        if let existing = cookieStorage.cookies {
+            for c in existing { cookieStorage.deleteCookie(c) }
+        }
         KeychainStore.shared.clearPlatform(.netease)
     }
 
@@ -82,7 +97,7 @@ public actor NetEaseClient {
             let avatar = (json["avatarUrl"] as? String).flatMap(URL.init(string:))
             return .waitingConfirm(nickname: nick, avatarURL: avatar)
         case 803:
-            let cookie = extractCookies(from: response)
+            let cookie = extractAllCookies(from: response, jsonBody: json)
             if !cookie.isEmpty {
                 setCookie(cookie)
             }
@@ -95,14 +110,24 @@ public actor NetEaseClient {
     // MARK: - Account & Library
 
     public func fetchProfile() async throws -> AccountProfile {
-        let json = try await postWeapi(path: "/weapi/w/nuser/account/get", body: [:])
-        guard let profile = json["profile"] as? [String: Any],
-              let uid = profile["userId"] as? Int else {
+        var json = try await postWeapi(path: "/weapi/w/nuser/account/get", body: [:])
+        var profile = json["profile"] as? [String: Any]
+        if profile == nil {
+            json = try await postWeapi(path: "/weapi/nuser/account/get", body: [:])
+            profile = json["profile"] as? [String: Any]
+        }
+        let accountDict = json["account"] as? [String: Any]
+        let uidNum = (profile?["userId"] as? NSNumber) ?? (accountDict?["id"] as? NSNumber)
+        guard let uid = uidNum?.int64Value, uid > 0 else {
             throw NetEaseError.notLoggedIn
         }
-        let nickname = profile["nickname"] as? String ?? "网易云用户"
-        let avatar = (profile["avatarUrl"] as? String).flatMap { Self.httpsURL($0) }
-        let vipType = profile["vipType"] as? Int ?? 0
+        let nickname = (profile?["nickname"] as? String)
+            ?? (accountDict?["userName"] as? String)
+            ?? "网易云用户"
+        let avatar = (profile?["avatarUrl"] as? String).flatMap { Self.httpsURL($0) }
+        let vipType = (profile?["vipType"] as? NSNumber)?.intValue
+            ?? (accountDict?["vipType"] as? NSNumber)?.intValue
+            ?? 0
         let account = AccountProfile(
             platform: .netease,
             userId: String(uid),
@@ -291,9 +316,8 @@ public actor NetEaseClient {
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.setValue("https://music.163.com/", forHTTPHeaderField: "Referer")
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-        if !cookieString.isEmpty {
-            request.setValue(cookieString, forHTTPHeaderField: "Cookie")
-        }
+        let effectiveCookie = cookieString.isEmpty ? "os=pc; appver=2.9.7" : cookieString
+        request.setValue(effectiveCookie, forHTTPHeaderField: "Cookie")
         request.httpBody = NetEaseCrypto.formEncode([
             ("params", encrypted.params),
             ("encSecKey", encrypted.encSecKey)
@@ -332,13 +356,62 @@ public actor NetEaseClient {
         )
     }
 
-    private func extractCookies(from response: HTTPURLResponse) -> String {
-        guard let url = response.url,
-              let headers = response.allHeaderFields as? [String: String] else {
-            return ""
+    private func extractAllCookies(from response: HTTPURLResponse, jsonBody: [String: Any]) -> String {
+        var map: [String: String] = ["os": "pc", "appver": "2.9.7"]
+
+        func absorb(_ raw: String) {
+            for part in raw.split(separator: ";") {
+                let kv = part.trimmingCharacters(in: .whitespaces).split(separator: "=", maxSplits: 1)
+                guard kv.count == 2 else { continue }
+                let k = String(kv[0]).trimmingCharacters(in: .whitespaces)
+                let v = String(kv[1]).trimmingCharacters(in: .whitespaces)
+                let lower = k.lowercased()
+                if ["path", "domain", "expires", "max-age", "samesite", "secure", "httponly"].contains(lower) {
+                    continue
+                }
+                if !k.isEmpty && !v.isEmpty {
+                    map[k] = v
+                }
+            }
         }
-        let cookies = HTTPCookie.cookies(withResponseHeaderFields: headers, for: url)
-        return cookies.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
+
+        // 1. Existing stored cookie pairs
+        if !cookieString.isEmpty { absorb(cookieString) }
+
+        // 2. Dedicated URLSession cookie jar (most reliable on iOS for multiple Set-Cookie / HttpOnly headers)
+        if let stored = cookieStorage.cookies {
+            for cookie in stored {
+                map[cookie.name] = cookie.value
+            }
+        }
+
+        // 3. Parse HTTPURLResponse headers case-insensitively
+        var stringHeaders: [String: String] = [:]
+        for (k, v) in response.allHeaderFields {
+            let ks = String(describing: k)
+            let vs = String(describing: v)
+            stringHeaders[ks] = vs
+            if ks.lowercased() == "set-cookie" {
+                // Extract MUSIC_U and __csrf directly in case HTTPCookie skips comma-joined cookies
+                for key in ["MUSIC_U", "__csrf", "NMTID", "MUSIC_A_T", "MUSIC_R_T"] {
+                    if let range = vs.range(of: "\(key)=[^;,\r\n]+", options: .regularExpression) {
+                        absorb(String(vs[range]))
+                    }
+                }
+            }
+        }
+        if let url = response.url {
+            for cookie in HTTPCookie.cookies(withResponseHeaderFields: stringHeaders, for: url) {
+                map[cookie.name] = cookie.value
+            }
+        }
+
+        // 4. Optional JSON body cookie string
+        if let bodyCookie = jsonBody["cookie"] as? String, !bodyCookie.isEmpty {
+            absorb(bodyCookie)
+        }
+
+        return map.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: "; ")
     }
 
     private func extractCSRFToken(from cookie: String) -> String {
@@ -353,8 +426,11 @@ public actor NetEaseClient {
 
     private static func normalizeCookie(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.contains("MUSIC_U=") { return trimmed }
-        return "MUSIC_U=\(trimmed); os=pc"
+        var base = trimmed.contains("MUSIC_U=") ? trimmed : "MUSIC_U=\(trimmed)"
+        if !base.contains("os=") {
+            base += "; os=pc; appver=2.9.7"
+        }
+        return base
     }
 
     private static func httpsURL(_ raw: String) -> URL? {
