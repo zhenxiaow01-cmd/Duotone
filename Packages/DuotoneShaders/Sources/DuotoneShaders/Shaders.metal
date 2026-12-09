@@ -202,10 +202,11 @@ float3 renderParticleGalaxy(float2 uv, constant StageUniforms& u) {
     float swirl = exp(-length(tp) * 4.5) * u.touchImpulse * 1.2;
 
     float armAngle = theta * 2.0 - r * 5.2 + t * 0.8 + swirl;
-    float nebulaMask = (0.5 + 0.5 * sin(armAngle)) * exp(-r * 2.1);
+    float centerSoft = smoothstep(0.0, 0.18, r);
+    float nebulaMask = mix(0.65, 0.5 + 0.5 * sin(armAngle), centerSoft) * exp(-r * 2.0);
     float fbmCloud = fbm(p * 3.2 + float2(t * 0.25, -t * 0.18));
     float3 nebulaColor = mix(u.color0.rgb, u.color2.rgb, smoothstep(0.0, 0.65, r));
-    float3 col = deepSpace + nebulaColor * nebulaMask * fbmCloud * (0.48 + u.bass * 0.45) * u.bloom;
+    float3 col = deepSpace + nebulaColor * nebulaMask * fbmCloud * (0.50 + u.bass * 0.42) * u.bloom;
 
     // 4-depth-layer 3D perspective flying star/particle field (MineRadio signature galaxy depth!)
     float3 particles = float3(0.0);
@@ -228,19 +229,21 @@ float3 renderParticleGalaxy(float2 uv, constant StageUniforms& u) {
         float rnd = hash21(cell + fl * 91.3);
 
         if (rnd > (0.72 - 0.14 * clamp(u.density, 0.5, 1.5))) {
-            float2 jitter = (float2(hash21(cell * 1.31 + fl), hash21(cell * 2.17 - fl)) - 0.5) * 0.68;
+            float2 jitter = (float2(hash21(cell * 1.31 + fl), hash21(cell * 2.17 - fl)) - 0.5) * 0.44;
             float d = length(local - jitter);
+            // Smooth circular cell boundary window prevents any square tile seam around bright bokeh stars
+            float cellMask = smoothstep(0.49, 0.18, length(local));
             float pulse = 0.55 + 0.45 * sin(u.time * (2.5 + rnd * 5.0) + rnd * 24.0);
-            float coreSize = (0.045 + 0.055 * u.bass) * (0.6 + 0.6 * z);
-            float dotCore = exp(-d / max(coreSize * 0.35, 0.008));
-            float dotHalo = exp(-d / max(coreSize * 1.65, 0.02)) * 0.42;
+            float coreSize = (0.036 + 0.042 * u.bass) * (0.65 + 0.55 * z);
+            float dotCore = exp(-d / max(coreSize * 0.32, 0.008));
+            float dotHalo = exp(-d / max(coreSize * 1.25, 0.018)) * 0.36;
 
             float3 pTint = mix(
                 mix(u.color0.rgb, u.color1.rgb, hash11(rnd * 13.7)),
                 champagne,
-                0.35 + 0.35 * u.treble
+                0.38 + 0.35 * u.treble
             );
-            particles += pTint * (dotCore + dotHalo) * fade * pulse * (0.75 + u.mid * 0.55) * u.bloom;
+            particles += pTint * (dotCore + dotHalo) * cellMask * fade * pulse * (0.80 + u.mid * 0.55) * u.bloom;
         }
     }
 

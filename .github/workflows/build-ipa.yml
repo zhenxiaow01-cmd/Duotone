@@ -108,16 +108,17 @@ jobs:
             local file="$1"
             local stage="$2"
             local shader="$3"
+            local wait_secs="${4:-5}"
             xcrun simctl terminate "$SIM_UDID" com.duotone.music || true
             SIMCTL_CHILD_DUOTONE_DEMO=1 SIMCTL_CHILD_DUOTONE_STAGE="$stage" SIMCTL_CHILD_DUOTONE_SHADER="$shader" \
               xcrun simctl launch "$SIM_UDID" com.duotone.music
-            sleep 4
+            sleep "$wait_secs"
             xcrun simctl io "$SIM_UDID" screenshot "${{ github.workspace }}/previews/$file"
           }
 
-          capture_mode "01_mineradio_galaxy_aura.png" "流光液态" "4"
-          capture_mode "02_mineradio_vinyl_wave.png" "精密黑胶" "3"
-          capture_mode "03_mineradio_3d_lyrics.png" "艺术舞台" "4"
+          capture_mode "01_mineradio_galaxy_aura.png" "流光液态" "4" "9"
+          capture_mode "02_mineradio_vinyl_wave.png" "精密黑胶" "3" "5"
+          capture_mode "03_mineradio_3d_lyrics.png" "艺术舞台" "4" "5"
           ls -lh "${{ github.workspace }}/previews"
 
       - name: Upload Simulator Preview Screenshots

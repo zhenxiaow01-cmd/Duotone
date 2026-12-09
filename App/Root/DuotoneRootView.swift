@@ -199,11 +199,22 @@ struct DuotoneRootView: View {
         }
     }
 
+    // MARK: - Window Safe Area Insets (prevents Dynamic Island & home bar overlap while staying full-bleed!)
+
+    private var windowSafeInsets: UIEdgeInsets {
+        let scene = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first(where: { $0.activationState == .foregroundActive })
+            ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first
+        return scene?.keyWindow?.safeAreaInsets ?? UIEdgeInsets(top: 54, left: 0, bottom: 24, right: 0)
+    }
+
     // MARK: - Posture 1: Edge-to-Edge Outer Display (5.4" Compact / Standard iPhone)
 
     private func compactOuterLayout(duo: DuoStageGeometry, safeArea: EdgeInsets) -> some View {
-        let topPad = max(safeArea.top, duo.topSafeInsetForCamera, 18) + 4
-        let bottomPad = max(safeArea.bottom, 14)
+        let winInsets = windowSafeInsets
+        let topPad = max(safeArea.top, winInsets.top, duo.topSafeInsetForCamera, 20) + 6
+        let bottomPad = max(safeArea.bottom, winInsets.bottom, 14)
 
         return VStack(spacing: 10) {
             if !immersiveMode {
@@ -273,8 +284,9 @@ struct DuotoneRootView: View {
     // MARK: - Posture 2: Unfolded Flat (7.6" Inner Screen) / Book Vertical Fold
 
     private func splitEditorialLayout(duo: DuoStageGeometry, safeArea: EdgeInsets) -> some View {
-        let topPad = max(safeArea.top, 16)
-        let bottomPad = max(safeArea.bottom, 14)
+        let winInsets = windowSafeInsets
+        let topPad = max(safeArea.top, winInsets.top, 18) + 4
+        let bottomPad = max(safeArea.bottom, winInsets.bottom, 14)
 
         return ZStack(alignment: .topLeading) {
             // Left Pane: Luxury Visual Stage + Airy Transport Controls
