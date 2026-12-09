@@ -1,0 +1,23 @@
+# Xcode & Swift
+*.xcodeproj/
+*.xcworkspace/
+!*.xcodeproj/project.xcworkspace/contents.xcworkspacedata
+DerivedData/
+build/
+.build/
+.swiftpm/
+*.ipa
+*.dSYM.zip
+*.dSYM
+*.xcuserstate
+xcuserdata/
+
+# macOS / Windows
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Python / Local tooling
+__pycache__/
+*.pyc
+.venv/

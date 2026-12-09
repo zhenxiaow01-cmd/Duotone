@@ -1,0 +1,196 @@
+import DuotoneCore
+import DuotoneShaders
+import SwiftUI
+
+/// Settings hub covering Dual-Platform Accounts, AI API Key / Provider configuration,
+/// Visual Stage defaults, Audio Crossfade, and Cache Management.
+struct SettingsView: View {
+    @ObservedObject var libraryVM: LibraryViewModel
+    @ObservedObject var player = UnifiedPlayerController.shared
+    @Binding var stageMode: VisualStageMode
+    @Binding var shaderPreset: ShaderStagePreset
+    @Binding var showLoginSheet: Bool
+
+    @State private var apiKeyInput: String = KeychainStore.shared.get(.aiApiKey) ?? ""
+    @State private var selectedPreset: AIProviderPreset = .gemini
+    @State private var baseURLInput: String = ""
+    @State private var modelInput: String = ""
+    @State private var testStatus: String?
+    @State private var isTestingAI: Bool = false
+    @State private var cacheSizeLabel: String = "计算中..."
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("双平台音乐账号") {
+                    Button {
+                        showLoginSheet = true
+                    } label: {
+                        HStack {
+                            Label("管理 Apple Music & 网易云账号", systemImage: "person.2.fill")
+                                .foregroundStyle(.white)
+                            Spacer()
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(libraryVM.appleMusicConnected ? Color.green : Color.gray.opacity(0.4))
+                                    .frame(width: 8, height: 8)
+                                Circle()
+                                    .fill(libraryVM.neteaseProfile != nil ? Color.green : Color.gray.opacity(0.4))
+                                    .frame(width: 8, height: 8)
+                            }
+                        }
+                    }
+                }
+
+                Section {
+                    Picker("AI 服务商", selection: $selectedPreset) {
+                        ForEach(AIProviderPreset.allCases) { preset in
+                            Text(preset.rawValue).tag(preset)
+                        }
+                    }
+                    .onChange(of: selectedPreset) { _, newPreset in
+                        baseURLInput = newPreset.defaultBaseURL
+                        modelInput = newPreset.defaultModel
+                        saveAIConfig()
+                    }
+
+                    Text(selectedPreset.hintText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    SecureField("填入 API Key（加密存本机 Keychain）", text: $apiKeyInput)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onChange(of: apiKeyInput) { _, newValue in
+                            KeychainStore.shared.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), for: .aiApiKey)
+                        }
+
+                    TextField("接口地址 (Chat Completions URL)", text: $baseURLInput)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .font(.system(size: 13, design: .monospaced))
+                        .onChange(of: baseURLInput) { _, _ in saveAIConfig() }
+
+                    TextField("模型名称 (如 gemini-2.5-flash)", text: $modelInput)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .font(.system(size: 13, design: .monospaced))
+                        .onChange(of: modelInput) { _, _ in saveAIConfig() }
+
+                    Button {
+                        testAIConnection()
+                    } label: {
+                        HStack {
+                            if isTestingAI { ProgressView().scaleEffect(0.8) }
+                            Text(isTestingAI ? "正在测试连接..." : "测试 AI 接口连通性")
+                            Spacer()
+                            if let testStatus {
+                                Text(testStatus)
+                                    .font(.caption)
+                                    .foregroundStyle(testStatus.contains("成功") ? .green : .orange)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("AI 歌单导演配置")
+                }
+
+                Section("高级视觉舞台") {
+                    Picker("默认视觉风格", selection: $stageMode) {
+                        ForEach(VisualStageMode.allCases) { mode in
+                            Label(mode.rawValue, systemImage: mode.iconName).tag(mode)
+                        }
+                    }
+
+                    Picker("Metal 背景着色器", selection: $shaderPreset) {
+                        ForEach(ShaderStagePreset.allCases) { preset in
+                            Text(preset.title).tag(preset)
+                        }
+                    }
+                }
+
+                Section("播放与音频缓存") {
+                    Picker("网易云切歌淡入淡出", selection: $player.crossfadeSeconds) {
+                        Text("关闭").tag(0.0)
+                        Text("2 秒平滑").tag(2.0)
+                        Text("4 秒丝滑").tag(4.0)
+                        Text("8 秒 DJ 过渡").tag(8.0)
+                    }
+
+                    HStack {
+                        Text("本地秒开音频缓存")
+                        Spacer()
+                        Text(cacheSizeLabel)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Button(role: .destructive) {
+                        player.neteaseEngine.clearCache()
+                        refreshCacheSize()
+                    } label: {
+                        Text("清空本地音频缓存")
+                    }
+                }
+
+                Section("关于双韵 Duotone") {
+                    LabeledContent("版本", value: "1.0.0 (iOS 27.2 / iPhone Duo)")
+                    LabeledContent("免责声明", value: "个人学习自用，凭证仅存本机")
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(DuotoneDesign.obsidian)
+            .navigationTitle("设置")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { dismiss() }
+                        .foregroundStyle(DuotoneDesign.champagne)
+                }
+            }
+            .onAppear {
+                selectedPreset = libraryVM.aiConfig.preset
+                baseURLInput = libraryVM.aiConfig.baseURL
+                modelInput = libraryVM.aiConfig.model
+                refreshCacheSize()
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private func saveAIConfig() {
+        let cfg = AIConfiguration(
+            preset: selectedPreset,
+            baseURL: baseURLInput.trimmingCharacters(in: .whitespacesAndNewlines),
+            model: modelInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
+        libraryVM.updateAIConfig(cfg)
+    }
+
+    private func testAIConnection() {
+        saveAIConfig()
+        isTestingAI = true
+        testStatus = nil
+        let key = apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        KeychainStore.shared.set(key, for: .aiApiKey)
+
+        Task {
+            do {
+                let reply = try await AICuratorService.shared.testConnection(config: libraryVM.aiConfig, apiKey: key)
+                self.testStatus = "连接成功 (\(reply.prefix(12)))"
+            } catch {
+                self.testStatus = error.localizedDescription
+            }
+            self.isTestingAI = false
+        }
+    }
+
+    private func refreshCacheSize() {
+        let bytes = player.neteaseEngine.cacheSizeBytes()
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        cacheSizeLabel = formatter.string(fromByteCount: bytes)
+    }
+}
