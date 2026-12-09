@@ -61,9 +61,14 @@ final class UnifiedPlayerController: ObservableObject {
 
     private var spectrumTask: Task<Void, Never>?
     private var lyricTask: Task<Void, Never>?
+    private var startTask: Task<Void, Never>?
     private var sleepTask: Task<Void, Never>?
     private var bannerDismissTask: Task<Void, Never>?
     private var audioSessionConfigured = false
+    private var loadedTrackId: String?
+    private var isUsingNetEaseMirrorForAM = false
+    private var hasRetriedStandardFallback = false
+    private var playRequestToken = UUID()
 
     private init() {
         configureAudioSession()
@@ -101,6 +106,10 @@ final class UnifiedPlayerController: ObservableObject {
         guard let currentTrack else { return }
         if isPlaying {
             pause()
+        } else if loadedTrackId != currentTrack.id ||
+                    ((activeAudioPlatform ?? currentTrack.platform) == .netease && !neteaseEngine.hasActiveItem) {
+            // Cold-launched restored track wasn't loaded into the audio engine yet — start it properly!
+            startTrack(currentTrack)
         } else {
             resume(platform: activeAudioPlatform ?? currentTrack.platform)
         }
@@ -318,6 +327,13 @@ final class UnifiedPlayerController: ObservableObject {
     // MARK: - Internal Track Startup
 
     private func startTrack(_ track: UnifiedTrack) {
+        startTask?.cancel()
+        let token = UUID()
+        playRequestToken = token
+        isUsingNetEaseMirrorForAM = false
+        hasRetriedStandardFallback = false
+        loadedTrackId = track.id
+
         configureAudioSession()
         currentTrack = track
         activeAudioPlatform = track.platform
@@ -336,15 +352,15 @@ final class UnifiedPlayerController: ObservableObject {
 
         switch track.platform {
         case .appleMusic:
-            Task {
-                // YinDuo-style Audiophile Source Priority:
-                // If NetEase is logged in and holds a full lossless/Hi-Res FLAC stream of this exact song,
-                // upgrade playback transparently to native bit-perfect AVPlayer FLAC!
+            startTask = Task {
+                // YinDuo-style Audiophile Source Priority with strict 2.2s timeout so playback NEVER stalls:
+                // If NetEase holds a verified full lossless/Hi-Res FLAC stream of this song, upgrade transparently!
                 if wantLosslessUpgrade, await NetEaseClient.shared.isLoggedIn,
-                   let upgrade = await findLosslessNetEaseMirror(for: track, level: desiredQuality) {
-                    guard self.currentTrack?.id == track.id else { return }
+                   let upgrade = await findLosslessNetEaseMirrorWithTimeout(for: track, level: desiredQuality, timeoutSeconds: 2.2) {
+                    guard !Task.isCancelled, self.playRequestToken == token, self.currentTrack?.id == track.id else { return }
                     self.appleBridge.pause()
                     self.activeAudioPlatform = .netease
+                    self.isUsingNetEaseMirrorForAM = true
                     let brTag = upgrade.bitrateKbps > 0 ? " · \(upgrade.bitrateKbps)k" : ""
                     self.activeQualityLabel = "\(upgrade.quality.rawValue)\(brTag)"
                     self.neteaseEngine.play(
@@ -358,44 +374,85 @@ final class UnifiedPlayerController: ObservableObject {
                     return
                 }
 
-                guard self.currentTrack?.id == track.id else { return }
-                self.neteaseEngine.pause()
-                self.activeAudioPlatform = .appleMusic
-                self.activeQualityLabel = "AM AAC"
-                self.appleBridge.play(songId: track.platformId)
-                self.isPlaying = true
-                self.isLoadingTrack = false
+                guard !Task.isCancelled, self.playRequestToken == token, self.currentTrack?.id == track.id else { return }
+                self.playViaAppleMusicBridge(track)
             }
 
         case .netease:
             appleBridge.pause()
-            Task {
-                do {
-                    let stream = try await NetEaseClient.shared.fetchStreamURL(songId: track.platformId, level: desiredQuality)
-                    guard self.currentTrack?.id == track.id else { return }
-                    self.activeAudioPlatform = .netease
-                    let brTag = stream.bitrateKbps > 0 ? " · \(stream.bitrateKbps)k" : ""
-                    self.activeQualityLabel = "\(stream.quality.rawValue)\(brTag)"
-                    self.neteaseEngine.play(
-                        url: stream.url,
-                        cacheKey: track.id,
-                        crossfadeSeconds: self.crossfadeSeconds
-                    )
-                    self.isPlaying = true
-                    self.isLoadingTrack = false
-                    self.updateNowPlayingInfo()
-                } catch {
-                    guard self.currentTrack?.id == track.id else { return }
-                    self.isLoadingTrack = false
-                    self.isPlaying = false
-                    self.showBanner(error.localizedDescription)
-                }
+            startTask = Task {
+                await self.playViaNetEaseEngine(track, level: desiredQuality, allowLossless: true, token: token)
             }
         }
     }
 
-    /// Searches NetEase for an exact title+artist+duration match with a full (non-trial) FLAC/Hi-Res stream.
-    private func findLosslessNetEaseMirror(for track: UnifiedTrack, level: String) async -> NetEaseClient.StreamResult? {
+    private func playViaAppleMusicBridge(_ track: UnifiedTrack) {
+        neteaseEngine.pause()
+        isUsingNetEaseMirrorForAM = false
+        activeAudioPlatform = .appleMusic
+        activeQualityLabel = "AM AAC"
+        appleBridge.play(songId: track.platformId)
+        isPlaying = true
+        isLoadingTrack = false
+        updateNowPlayingInfo()
+    }
+
+    private func playViaNetEaseEngine(_ track: UnifiedTrack, level: String, allowLossless: Bool, token: UUID) async {
+        do {
+            let stream = try await NetEaseClient.shared.fetchStreamURL(
+                songId: track.platformId,
+                level: level,
+                allowTrial: true,
+                allowLossless: allowLossless
+            )
+            guard !Task.isCancelled, self.playRequestToken == token, self.currentTrack?.id == track.id else { return }
+            self.activeAudioPlatform = .netease
+            let brTag = stream.bitrateKbps > 0 ? " · \(stream.bitrateKbps)k" : ""
+            self.activeQualityLabel = "\(stream.quality.rawValue)\(brTag)"
+            self.neteaseEngine.play(
+                url: stream.url,
+                cacheKey: allowLossless ? track.id : "\(track.id)_std",
+                crossfadeSeconds: allowLossless ? self.crossfadeSeconds : 0,
+                skipLocalCache: !allowLossless
+            )
+            self.isPlaying = true
+            self.isLoadingTrack = false
+            self.updateNowPlayingInfo()
+        } catch {
+            guard !Task.isCancelled, self.playRequestToken == token, self.currentTrack?.id == track.id else { return }
+            self.isLoadingTrack = false
+            self.isPlaying = false
+            self.showBanner("网易云音源暂时受限：\(error.localizedDescription)")
+        }
+    }
+
+    /// Races NetEase mirror lookup against a tight timeout so Apple Music playback never hangs on slow networks.
+    private func findLosslessNetEaseMirrorWithTimeout(
+        for track: UnifiedTrack,
+        level: String,
+        timeoutSeconds: Double,
+        requireLossless: Bool = true
+    ) async -> NetEaseClient.StreamResult? {
+        await withTaskGroup(of: NetEaseClient.StreamResult?.self) { group in
+            group.addTask {
+                await self.findLosslessNetEaseMirror(for: track, level: level, requireLossless: requireLossless)
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(timeoutSeconds))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
+    /// Searches NetEase for an exact title+artist+duration match with a full (non-trial) stream.
+    private func findLosslessNetEaseMirror(
+        for track: UnifiedTrack,
+        level: String,
+        requireLossless: Bool = true
+    ) async -> NetEaseClient.StreamResult? {
         let cleanTitle = LyricsParser.cleanTitleForMatching(track.title)
         let primaryArtist = track.artist.components(separatedBy: CharacterSet(charactersIn: "/,&、")).first?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? track.artist
@@ -416,8 +473,10 @@ final class UnifiedPlayerController: ObservableObject {
             return titleMatch && artistMatch && durOk
         }
         guard let match = best,
-              let stream = try? await NetEaseClient.shared.fetchStreamURL(songId: match.platformId, level: level, allowTrial: false),
-              stream.quality.isLosslessOrHigher else {
+              let stream = try? await NetEaseClient.shared.fetchStreamURL(songId: match.platformId, level: level, allowTrial: false) else {
+            return nil
+        }
+        if requireLossless && !stream.quality.isLosslessOrHigher {
             return nil
         }
         return stream
@@ -473,7 +532,7 @@ final class UnifiedPlayerController: ObservableObject {
                     if let optVal = info[AVAudioSessionInterruptionOptionKey] as? UInt,
                        AVAudioSession.InterruptionOptions(rawValue: optVal).contains(.shouldResume),
                        let track = self.currentTrack {
-                        self.resume(platform: track.platform)
+                        self.resume(platform: self.activeAudioPlatform ?? track.platform)
                     }
                 @unknown default:
                     break
@@ -486,7 +545,13 @@ final class UnifiedPlayerController: ObservableObject {
         let center = MPRemoteCommandCenter.shared()
         center.playCommand.addTarget { [weak self] _ in
             Task { @MainActor in
-                if let track = self?.currentTrack { self?.resume(platform: track.platform) }
+                if let self, let track = self.currentTrack {
+                    if self.loadedTrackId != track.id {
+                        self.startTrack(track)
+                    } else {
+                        self.resume(platform: self.activeAudioPlatform ?? track.platform)
+                    }
+                }
             }
             return .success
         }
@@ -526,6 +591,26 @@ final class UnifiedPlayerController: ObservableObject {
             guard let self, self.activeAudioPlatform == .netease else { return }
             self.nextTrack(userInitiated: false)
         }
+        neteaseEngine.onError = { [weak self] reason in
+            guard let self, self.activeAudioPlatform == .netease, let track = self.currentTrack else { return }
+            let token = self.playRequestToken
+            // 1. If we were playing a NetEase lossless mirror of an Apple Music track, fall back directly to Apple Music!
+            if self.isUsingNetEaseMirrorForAM && track.platform == .appleMusic {
+                self.playViaAppleMusicBridge(track)
+                return
+            }
+            // 2. If a native NetEase FLAC/Hi-Res stream failed, fall back cleanly once to 320k MP3/AAC!
+            if !self.hasRetriedStandardFallback && track.platform == .netease {
+                self.hasRetriedStandardFallback = true
+                self.startTask = Task {
+                    await self.playViaNetEaseEngine(track, level: "exhigh", allowLossless: false, token: token)
+                }
+                return
+            }
+            self.isPlaying = false
+            self.isLoadingTrack = false
+            self.showBanner("播放失败：\(reason)")
+        }
 
         appleBridge.onTimeUpdate = { [weak self] cur, dur in
             guard let self, self.activeAudioPlatform == .appleMusic else { return }
@@ -543,6 +628,45 @@ final class UnifiedPlayerController: ObservableObject {
         appleBridge.onTrackEnded = { [weak self] in
             guard let self, self.activeAudioPlatform == .appleMusic else { return }
             self.nextTrack(userInitiated: false)
+        }
+        appleBridge.onError = { [weak self] reason in
+            guard let self, self.activeAudioPlatform == .appleMusic, let track = self.currentTrack else { return }
+            let token = self.playRequestToken
+            // Automatic fallback: if Apple Music Web Bridge rejects this track, try a full NetEase stream!
+            if !self.hasRetriedStandardFallback {
+                self.hasRetriedStandardFallback = true
+                self.startTask = Task {
+                    if let fallback = await self.findLosslessNetEaseMirrorWithTimeout(
+                        for: track,
+                        level: self.preferredNetEaseQuality,
+                        timeoutSeconds: 3.0,
+                        requireLossless: false
+                    ) {
+                        guard !Task.isCancelled, self.playRequestToken == token, self.currentTrack?.id == track.id else { return }
+                        self.activeAudioPlatform = .netease
+                        self.isUsingNetEaseMirrorForAM = true
+                        let brTag = fallback.bitrateKbps > 0 ? " · \(fallback.bitrateKbps)k" : ""
+                        self.activeQualityLabel = "\(fallback.quality.rawValue)\(brTag)"
+                        self.neteaseEngine.play(
+                            url: fallback.url,
+                            cacheKey: "ncm_fallback_\(track.id)",
+                            crossfadeSeconds: 0
+                        )
+                        self.isPlaying = true
+                        self.isLoadingTrack = false
+                        self.updateNowPlayingInfo()
+                        return
+                    }
+                    guard !Task.isCancelled, self.playRequestToken == token else { return }
+                    self.isPlaying = false
+                    self.isLoadingTrack = false
+                    self.showBanner("Apple Music 播放失败：\(reason)")
+                }
+            } else {
+                self.isPlaying = false
+                self.isLoadingTrack = false
+                self.showBanner("Apple Music 播放失败：\(reason)")
+            }
         }
     }
 

@@ -83,41 +83,46 @@ vertex BgVertexOut duotoneFullscreenVertex(uint vertexID [[vertex_id]]) {
 fragment float4 duotoneStageFragment(BgVertexOut in [[stage_in]], constant ParticleUniforms& u [[buffer(0)]]) {
     float aspect = u.resolution.x / max(u.resolution.y, 1.0);
     float2 ndc = in.uv * 2.0 - 1.0;
-    float2 rel = (ndc - u.stageCenterNDC) * float2(aspect, 1.0) / max(u.stageScale, 0.45);
+    // Aspect-invariant normalized coordinates relative to min(width, height) so halo is ALWAYS a balanced circle!
+    float2 aspectScale = (aspect < 1.0) ? float2(1.0, 1.0 / max(aspect, 0.01)) : float2(aspect, 1.0);
+    float2 rel = (ndc - u.stageCenterNDC) * aspectScale / max(u.stageScale, 0.45);
     float r = length(rel);
     float t = u.time * u.speed;
+    float3 deepInk = float3(0.014, 0.018, 0.028);
+    // Soft edge fade into deepInk so embedded Metal stage blends seamlessly into surrounding obsidian chrome
+    float edgeFadeY = smoothstep(1.0, 0.80, abs(ndc.y));
+    float edgeFadeX = smoothstep(1.0, 0.90, abs(ndc.x));
+    float edgeFade = edgeFadeY * edgeFadeX;
 
     // Mode 5: YinDuo-inspired Luminous Ink Ripple & Water Caustics
     if (u.formation == 5) {
         float wave = sin(r * 16.0 - t * 3.2) * exp(-r * 1.4) * (0.28 + u.bass * 1.1);
-        float2 tp = (ndc - u.touchNDC) * float2(aspect, 1.0);
+        float2 tp = (ndc - u.touchNDC) * aspectScale;
         float tw = sin(length(tp) * 24.0 - t * 6.5) * exp(-length(tp) * 2.8) * u.touchActive * 1.2;
         float n = mrFbm(rel * 2.4 + float2(t * 0.14, -t * 0.10));
         float caustic = pow(max(0.0, 1.0 - abs(sin((rel.x + n + wave * 0.25) * 6.0) * cos((rel.y + n + tw * 0.25) * 6.0))), 3.4);
-        float3 base = float3(0.014, 0.020, 0.032);
         float3 cyan = float3(0.0, 0.85, 0.88);
         float3 champ = float3(0.96, 0.82, 0.54);
-        float3 col = base + mix(cyan, u.accentColor.rgb, 0.45) * (0.14 + max(0.0, wave + tw) * 0.48) * u.bloom;
-        col += mix(cyan, champ, 0.45) * caustic * (0.18 + u.mid * 0.36 + u.treble * 0.28) * u.bloom;
+        float3 col = deepInk + mix(cyan, u.accentColor.rgb, 0.45) * (0.14 + max(0.0, wave + tw) * 0.48) * u.bloom * edgeFade;
+        col += mix(cyan, champ, 0.45) * caustic * (0.18 + u.mid * 0.36 + u.treble * 0.28) * u.bloom * edgeFade;
         return float4(clamp(col, 0.0, 1.0), 1.0);
     }
 
     // Deep MineRadio Pitch-Black Architectural Canvas (#030608 -> #070C14)
-    float3 deepInk = float3(0.014, 0.018, 0.028);
     float3 horizonTint = (u.formation == 1)
         ? float3(0.02, 0.06, 0.14) // Sonic Topography electric night blue horizon
         : mix(float3(0.022, 0.044, 0.058), u.accentColor.rgb * 0.18, 0.45);
-    float3 col = mix(horizonTint, deepInk, smoothstep(0.0, 1.35, r));
+    float3 col = mix(horizonTint, deepInk, smoothstep(0.0, 1.15, r));
 
     // MineRadio 5-Lane Flowing Star River Ribbon behind the stage (`03-lyrics-star-river.js`)
-    float riverY = 0.08 + 0.18 * sin(ndc.x * 2.2 + t * 0.35) + 0.08 * cos(ndc.x * 3.8 - t * 0.22);
+    float riverY = 0.06 + 0.15 * sin(ndc.x * 2.2 + t * 0.35) + 0.07 * cos(ndc.x * 3.8 - t * 0.22);
     float riverDist = abs((ndc.y - u.stageCenterNDC.y) - riverY);
-    float riverGlow = exp(-riverDist * 4.8) * (0.11 + u.mid * 0.14) * u.bloom;
+    float riverGlow = exp(-riverDist * 4.8) * (0.11 + u.mid * 0.14) * u.bloom * edgeFade;
     float3 riverColor = mix(float3(0.0, 0.92, 0.82), float3(0.96, 0.82, 0.54), 0.5 + 0.5 * sin(ndc.x * 1.8 + t * 0.4));
     col += riverColor * riverGlow * (0.55 + 0.45 * mrFbm(float2(ndc.x * 2.5 + t * 0.12, ndc.y * 3.0)));
 
     // Distant cosmic dust stars (crisp circular micro-dots)
-    float2 starUV = (ndc * float2(aspect, 1.0) + float2(t * 0.025, -t * 0.015)) * 16.0;
+    float2 starUV = (ndc * aspectScale + float2(t * 0.025, -t * 0.015)) * 14.0;
     float2 cell = floor(starUV);
     float2 local = fract(starUV) - 0.5;
     float rnd = mrHash21(cell);
@@ -125,7 +130,7 @@ fragment float4 duotoneStageFragment(BgVertexOut in [[stage_in]], constant Parti
         float2 off = (float2(mrHash21(cell * 1.7), mrHash21(cell * 2.3)) - 0.5) * 0.48;
         float d = length(local - off);
         float twinkle = 0.45 + 0.55 * sin(t * (1.5 + rnd * 3.2) + rnd * 40.0);
-        float star = smoothstep(0.11, 0.0, d) * smoothstep(0.49, 0.18, length(local)) * twinkle * 0.58;
+        float star = smoothstep(0.11, 0.0, d) * smoothstep(0.49, 0.18, length(local)) * twinkle * 0.58 * edgeFade;
         float3 starCol = mix(float3(0.56, 0.91, 1.0), float3(0.96, 0.84, 0.56), fract(rnd * 17.3));
         col += starCol * star * u.bloom;
     }
@@ -135,26 +140,26 @@ fragment float4 duotoneStageFragment(BgVertexOut in [[stage_in]], constant Parti
         for (int m = 0; m < 3; m++) {
             float fm = float(m);
             float mt = fract(t * (0.16 + fm * 0.05) + fm * 0.37);
-            float2 mStart = float2(-0.9 + fm * 0.55, 0.85 - fm * 0.12);
+            float2 mStart = float2(-0.85 + fm * 0.52, 0.78 - fm * 0.12);
             float2 mDir = normalize(float2(0.85, -0.45));
-            float2 mHead = mStart + mDir * (mt * 2.2);
+            float2 mHead = mStart + mDir * (mt * 2.1);
             float2 toP = ndc - mHead;
             float along = dot(toP, -mDir);
             float perp = abs(dot(toP, float2(-mDir.y, mDir.x)));
-            if (along > 0.0 && along < 0.38) {
-                float streak = exp(-perp * 130.0) * (1.0 - along / 0.38) * sin(mt * 3.14159);
+            if (along > 0.0 && along < 0.36) {
+                float streak = exp(-perp * 130.0) * (1.0 - along / 0.36) * sin(mt * 3.14159) * edgeFade;
                 col += float3(0.45, 0.92, 1.0) * streak * 0.95 * u.bloom;
             }
         }
     }
 
-    // 64-Segment Holographic Circular Audio Spectrum Halo around stage center
+    // 64-Segment Holographic Circular Audio Spectrum Halo around stage center (always stays inside stage!)
     float angle = atan2(rel.y, rel.x);
     float seg = floor((angle + 3.1415926) / 6.2831853 * 64.0);
-    float segPulse = 0.025 + 0.055 * (u.bass * 0.6 + u.mid * 0.4) * (0.5 + 0.5 * sin(seg * 0.75 + t * 4.5));
+    float segPulse = 0.022 + 0.048 * (u.bass * 0.6 + u.mid * 0.4) * (0.5 + 0.5 * sin(seg * 0.75 + t * 4.5));
     float ringR = 0.76 + segPulse;
     float segMask = smoothstep(0.08, 0.25, fract((angle + 3.1415926) / 6.2831853 * 64.0));
-    float haloRing = exp(-abs(r - ringR) * 32.0) * segMask * (0.12 + u.bass * 0.24) * u.bloom;
+    float haloRing = exp(-abs(r - ringR) * 34.0) * segMask * (0.13 + u.bass * 0.24) * u.bloom * edgeFade;
     float3 ringCol = mix(float3(0.0, 0.96, 0.83), float3(0.96, 0.82, 0.54), 0.5 + 0.5 * cos(angle + t * 0.5));
     col += ringCol * haloRing;
 
@@ -296,7 +301,7 @@ vertex ParticleVertexOut mineRadioParticleVertex(
     float aspect = u.resolution.x / max(u.resolution.y, 1.0);
     float camZ = (u.formation == 1 ? 2.65 : 2.52) - u.bass * 0.07;
     float zDist = max(0.65, camZ - pos.z);
-    float fovScale = 1.78 * u.stageScale;
+    float fovScale = (u.formation == 1 ? 1.72 : 1.62) * u.stageScale;
     float2 proj;
     if (aspect < 1.0) {
         proj = float2(pos.x * fovScale / zDist, pos.y * fovScale * aspect / zDist);

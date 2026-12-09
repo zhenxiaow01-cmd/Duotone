@@ -3,14 +3,24 @@ import DuotoneCore
 import Foundation
 
 /// Native AVPlayer engine for NetEase Cloud Music streams with equal-power crossfade,
-/// warm local disk caching for instant replay, and smooth playback time / completion callbacks.
+/// real-extension disk caching (so AVPlayer always recognizes FLAC/MP3/M4A), CDN headers,
+/// automatic corrupt-cache recovery, and full KVO status/error reporting.
 @MainActor
 final class NativeAVPlayerEngine {
     private var primaryPlayer = AVPlayer()
     private var secondaryPlayer = AVPlayer()
     private var timeObserver: Any?
+    private var statusObservation: NSKeyValueObservation?
     nonisolated(unsafe) private var endObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var failObserver: NSObjectProtocol?
     private var fadeTask: Task<Void, Never>?
+    private var stallWatchdogTask: Task<Void, Never>?
+
+    private var activeRemoteURL: URL?
+    private var activeCacheURL: URL?
+    private var activeCacheKey: String?
+    private var playingFromLocalCache = false
+    private var activeSessionToken = UUID()
 
     var onTimeUpdate: ((TimeInterval, TimeInterval) -> Void)?
     var onTrackEnded: (() -> Void)?
@@ -18,11 +28,17 @@ final class NativeAVPlayerEngine {
 
     private let cacheDirectory: URL
 
+    private static let netEaseHeaders: [String: String] = [
+        "Referer": "https://music.163.com/",
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
+    ]
+
     init() {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         self.cacheDirectory = caches.appendingPathComponent("DuotoneAudioCache", isDirectory: true)
         try? FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
+        purgeLegacyInvalidCacheFiles()
         primaryPlayer.automaticallyWaitsToMinimizeStalling = true
         secondaryPlayer.automaticallyWaitsToMinimizeStalling = true
     }
@@ -31,26 +47,44 @@ final class NativeAVPlayerEngine {
         if let endObserver {
             NotificationCenter.default.removeObserver(endObserver)
         }
+        if let failObserver {
+            NotificationCenter.default.removeObserver(failObserver)
+        }
     }
 
-    func play(url: URL, cacheKey: String, crossfadeSeconds: Double) {
+    var hasActiveItem: Bool {
+        primaryPlayer.currentItem != nil
+    }
+
+    func play(url: URL, cacheKey: String, crossfadeSeconds: Double, skipLocalCache: Bool = false) {
         fadeTask?.cancel()
+        stallWatchdogTask?.cancel()
         detachObservers()
 
-        // Prefer cached file for instant zero-latency start
-        let localURL = cachedFileURL(for: cacheKey)
-        let playbackURL: URL
-        if FileManager.default.fileExists(atPath: localURL.path) {
-            playbackURL = localURL
+        let token = UUID()
+        activeSessionToken = token
+        activeRemoteURL = url
+        activeCacheKey = cacheKey
+
+        let localURL = cachedFileURL(for: cacheKey, remoteURL: url)
+        activeCacheURL = localURL
+
+        let item: AVPlayerItem
+        if !skipLocalCache && isValidCachedAudio(at: localURL) {
+            playingFromLocalCache = true
+            item = AVPlayerItem(url: localURL)
         } else {
-            playbackURL = url
+            playingFromLocalCache = false
+            // Always send NetEase Referer + UA headers so CDN never rejects with HTTP 403
+            let asset = AVURLAsset(
+                url: url,
+                options: ["AVURLAssetHTTPHeaderFieldsKey": Self.netEaseHeaders]
+            )
+            item = AVPlayerItem(asset: asset)
             warmCacheInBackground(remoteURL: url, destination: localURL)
         }
 
-        let item = AVPlayerItem(url: playbackURL)
-
-        if crossfadeSeconds > 0.2 && primaryPlayer.timeControlStatus == .playing {
-            // Swap players for smooth equal-power crossfade
+        if crossfadeSeconds > 0.2 && primaryPlayer.timeControlStatus == .playing && !skipLocalCache {
             let outgoing = primaryPlayer
             let incoming = secondaryPlayer
             primaryPlayer = incoming
@@ -66,10 +100,8 @@ final class NativeAVPlayerEngine {
                 for step in 1...steps {
                     if Task.isCancelled { return }
                     let progress = Float(step) / Float(steps)
-                    let fadeIn = sin(progress * .pi * 0.5)
-                    let fadeOut = cos(progress * .pi * 0.5)
-                    incoming.volume = fadeIn
-                    outgoing.volume = fadeOut
+                    incoming.volume = sin(progress * .pi * 0.5)
+                    outgoing.volume = cos(progress * .pi * 0.5)
                     try? await Task.sleep(for: .seconds(interval))
                 }
                 outgoing.pause()
@@ -85,11 +117,13 @@ final class NativeAVPlayerEngine {
             primaryPlayer.play()
         }
 
-        attachObservers(to: primaryPlayer, item: item)
+        attachObservers(to: primaryPlayer, item: item, token: token)
+        startStartupWatchdog(for: item, token: token)
     }
 
     func pause() {
         fadeTask?.cancel()
+        stallWatchdogTask?.cancel()
         primaryPlayer.pause()
         secondaryPlayer.pause()
     }
@@ -100,6 +134,8 @@ final class NativeAVPlayerEngine {
 
     func stop() {
         fadeTask?.cancel()
+        stallWatchdogTask?.cancel()
+        activeSessionToken = UUID()
         detachObservers()
         primaryPlayer.pause()
         primaryPlayer.replaceCurrentItem(with: nil)
@@ -132,15 +168,32 @@ final class NativeAVPlayerEngine {
         }
     }
 
-    // MARK: - Observers & Caching
+    // MARK: - Observers, Error Recovery & Caching
 
-    private func attachObservers(to player: AVPlayer, item: AVPlayerItem) {
+    private func attachObservers(to player: AVPlayer, item: AVPlayerItem, token: UUID) {
         let interval = CMTime(seconds: 0.2, preferredTimescale: 600)
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self, weak item] time in
             let cur = time.seconds.isFinite ? time.seconds : 0
             let dur = (item?.duration.seconds ?? 0).isFinite ? (item?.duration.seconds ?? 0) : 0
             Task { @MainActor [weak self] in
-                self?.onTimeUpdate?(cur, dur)
+                guard let self, self.activeSessionToken == token else { return }
+                if cur > 0.15 {
+                    self.stallWatchdogTask?.cancel()
+                }
+                self.onTimeUpdate?(cur, dur)
+            }
+        }
+
+        statusObservation = item.observe(\.status, options: [.new]) { [weak self] observedItem, _ in
+            let status = observedItem.status
+            let errMsg = observedItem.error?.localizedDescription ?? "音频流解码失败"
+            Task { @MainActor [weak self] in
+                guard let self, self.activeSessionToken == token else { return }
+                if status == .failed {
+                    self.handleItemFailure(reason: errMsg, token: token)
+                } else if status == .readyToPlay {
+                    self.stallWatchdogTask?.cancel()
+                }
             }
         }
 
@@ -150,9 +203,53 @@ final class NativeAVPlayerEngine {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                self?.onTrackEnded?()
+                guard let self, self.activeSessionToken == token else { return }
+                self.onTrackEnded?()
             }
         }
+
+        failObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemFailedToPlayToEndTime,
+            object: item,
+            queue: .main
+        ) { [weak self] note in
+            let err = (note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)?.localizedDescription
+                ?? "音频流中断"
+            Task { @MainActor in
+                guard let self, self.activeSessionToken == token else { return }
+                self.handleItemFailure(reason: err, token: token)
+            }
+        }
+    }
+
+    private func startStartupWatchdog(for item: AVPlayerItem, token: UUID) {
+        stallWatchdogTask?.cancel()
+        stallWatchdogTask = Task { [weak self, weak item] in
+            try? await Task.sleep(for: .seconds(12))
+            guard let self, !Task.isCancelled, self.activeSessionToken == token else { return }
+            let cur = item?.currentTime().seconds ?? 0
+            let status = item?.status ?? .unknown
+            if status == .failed || (cur < 0.1 && self.primaryPlayer.timeControlStatus != .playing) {
+                self.handleItemFailure(reason: "音频流加载超时", token: token)
+            }
+        }
+    }
+
+    private func handleItemFailure(reason: String, token: UUID) {
+        guard activeSessionToken == token else { return }
+        stallWatchdogTask?.cancel()
+
+        // If a local cached file failed, immediately purge it and fall back cleanly to remote streaming!
+        if playingFromLocalCache, let remote = activeRemoteURL, let key = activeCacheKey {
+            if let badCache = activeCacheURL {
+                try? FileManager.default.removeItem(at: badCache)
+            }
+            playingFromLocalCache = false
+            play(url: remote, cacheKey: key, crossfadeSeconds: 0, skipLocalCache: true)
+            return
+        }
+
+        onError?(reason)
     }
 
     private func detachObservers() {
@@ -160,22 +257,69 @@ final class NativeAVPlayerEngine {
             primaryPlayer.removeTimeObserver(obs)
             timeObserver = nil
         }
+        statusObservation?.invalidate()
+        statusObservation = nil
         if let endObserver {
             NotificationCenter.default.removeObserver(endObserver)
             self.endObserver = nil
         }
+        if let failObserver {
+            NotificationCenter.default.removeObserver(failObserver)
+            self.failObserver = nil
+        }
     }
 
-    private func cachedFileURL(for key: String) -> URL {
-        let safe = key.replacingOccurrences(of: ":", with: "_")
-        return cacheDirectory.appendingPathComponent("\(safe).audio")
+    /// Removes any broken `.audio` files created by earlier app versions (AVPlayer rejects `.audio` extension!).
+    private func purgeLegacyInvalidCacheFiles() {
+        guard let files = try? FileManager.default.contentsOfDirectory(at: cacheDirectory, includingPropertiesForKeys: [.fileSizeKey]) else {
+            return
+        }
+        for file in files {
+            let ext = file.pathExtension.lowercased()
+            let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            if ext == "audio" || ext.isEmpty || size < 32_768 {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+    }
+
+    private func isValidCachedAudio(at url: URL) -> Bool {
+        guard FileManager.default.fileExists(atPath: url.path),
+              let values = try? url.resourceValues(forKeys: [.fileSizeKey]),
+              let size = values.fileSize else {
+            return false
+        }
+        return size >= 32_768
+    }
+
+    private func cachedFileURL(for key: String, remoteURL: URL) -> URL {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "_-"))
+        let safe = key.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" }
+        let safeKey = String(safe)
+        let rawExt = remoteURL.pathExtension.lowercased()
+        let validExts: Set<String> = ["flac", "mp3", "m4a", "aac", "mp4", "wav", "alac"]
+        let ext = validExts.contains(rawExt) ? rawExt : "mp3"
+        return cacheDirectory.appendingPathComponent("\(safeKey).\(ext)")
     }
 
     private func warmCacheInBackground(remoteURL: URL, destination: URL) {
+        let headers = Self.netEaseHeaders
         Task.detached(priority: .utility) {
-            guard let (tempURL, response) = try? await URLSession.shared.download(from: remoteURL),
+            var req = URLRequest(url: remoteURL)
+            for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+            guard let (tempURL, response) = try? await URLSession.shared.download(for: req),
                   let http = response as? HTTPURLResponse,
                   (200...299).contains(http.statusCode) else { return }
+            let mime = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
+            if mime.contains("text/html") || mime.contains("application/json") {
+                try? FileManager.default.removeItem(at: tempURL)
+                return
+            }
+            let size = (try? tempURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            guard size >= 32_768 else {
+                try? FileManager.default.removeItem(at: tempURL)
+                return
+            }
             try? FileManager.default.removeItem(at: destination)
             try? FileManager.default.moveItem(at: tempURL, to: destination)
         }

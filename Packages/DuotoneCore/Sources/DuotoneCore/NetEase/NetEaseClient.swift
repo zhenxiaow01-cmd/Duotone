@@ -238,9 +238,16 @@ public actor NetEaseClient {
         public let isTrial: Bool
     }
 
-    public func fetchStreamURL(songId: String, level: String = "hires", allowTrial: Bool = true) async throws -> StreamResult {
-        let ladder = ["jymaster", "hires", "lossless", "exhigh", "higher", "standard"]
-        let startIdx = ladder.firstIndex(of: level) ?? 1
+    public func fetchStreamURL(
+        songId: String,
+        level: String = "hires",
+        allowTrial: Bool = true,
+        allowLossless: Bool = true
+    ) async throws -> StreamResult {
+        let ladder = allowLossless
+            ? ["jymaster", "hires", "lossless", "exhigh", "higher", "standard"]
+            : ["exhigh", "higher", "standard"]
+        let startIdx = ladder.firstIndex(of: level) ?? (allowLossless ? 1 : 0)
         let fallbackLevels = Array(ladder[startIdx...])
 
         for attempt in fallbackLevels {
@@ -248,39 +255,66 @@ public actor NetEaseClient {
             let payload: [String: Any] = [
                 "ids": "[\(songId)]",
                 "level": attempt,
-                "encodeType": wantsFlac ? "flac" : "aac"
+                "encodeType": wantsFlac ? "flac" : "mp3"
             ]
             if let json = try? await postWeapi(path: "/weapi/song/enhance/player/url/v1", body: payload),
-               let list = json["data"] as? [[String: Any]],
-               let first = list.first,
-               let urlStr = first["url"] as? String,
-               !urlStr.isEmpty,
-               let url = Self.httpsURL(urlStr) {
-                let isTrial = (first["freeTrialInfo"] as? [String: Any]) != nil
-                if isTrial && !allowTrial {
-                    continue
-                }
-                let levelStr = (first["level"] as? String ?? attempt).lowercased()
-                let typeStr = (first["type"] as? String ?? "").lowercased()
-                let brRaw = (first["br"] as? NSNumber)?.intValue ?? 0
-                let brKbps = brRaw > 1000 ? brRaw / 1000 : brRaw
-
-                let quality: AudioQuality
-                if levelStr.contains("jymaster") || levelStr.contains("sky") {
-                    quality = .master
-                } else if levelStr.contains("hires") {
-                    quality = .hiRes
-                } else if levelStr.contains("lossless") || typeStr == "flac" || brKbps >= 700 {
-                    quality = .lossless
-                } else if levelStr.contains("exhigh") || brKbps >= 300 {
-                    quality = .high
-                } else {
-                    quality = .standard
-                }
-                return StreamResult(url: url, quality: quality, bitrateKbps: brKbps, isTrial: isTrial)
+               let result = Self.parseStreamResult(from: json, fallbackAttempt: attempt, allowTrial: allowTrial) {
+                return result
             }
         }
+
+        // Legacy v0 endpoint fallback (frequently succeeds on older catalog tracks where v1 returns null)
+        let legacyPayload: [String: Any] = [
+            "ids": "[\(songId)]",
+            "br": allowLossless ? 999000 : 320000
+        ]
+        if let json = try? await postWeapi(path: "/weapi/song/enhance/player/url", body: legacyPayload),
+           let result = Self.parseStreamResult(from: json, fallbackAttempt: "exhigh", allowTrial: allowTrial) {
+            return result
+        }
+
         throw NetEaseError.streamUnavailable
+    }
+
+    private static func parseStreamResult(
+        from json: [String: Any],
+        fallbackAttempt: String,
+        allowTrial: Bool
+    ) -> StreamResult? {
+        guard let list = json["data"] as? [[String: Any]],
+              let first = list.first,
+              let urlStr = first["url"] as? String,
+              !urlStr.isEmpty,
+              let url = Self.httpsURL(urlStr) else {
+            return nil
+        }
+        let code = (first["code"] as? NSNumber)?.intValue ?? 200
+        if code != 200 && code != 0 { return nil }
+        let size = (first["size"] as? NSNumber)?.int64Value ?? 1
+        if size == 0 { return nil }
+
+        let isTrial = (first["freeTrialInfo"] as? [String: Any]) != nil
+        if isTrial && !allowTrial {
+            return nil
+        }
+        let levelStr = (first["level"] as? String ?? fallbackAttempt).lowercased()
+        let typeStr = (first["type"] as? String ?? "").lowercased()
+        let brRaw = (first["br"] as? NSNumber)?.intValue ?? 0
+        let brKbps = brRaw > 1000 ? brRaw / 1000 : brRaw
+
+        let quality: AudioQuality
+        if levelStr.contains("jymaster") || levelStr.contains("sky") {
+            quality = .master
+        } else if levelStr.contains("hires") {
+            quality = .hiRes
+        } else if levelStr.contains("lossless") || typeStr == "flac" || brKbps >= 700 {
+            quality = .lossless
+        } else if levelStr.contains("exhigh") || brKbps >= 300 {
+            quality = .high
+        } else {
+            quality = .standard
+        }
+        return StreamResult(url: url, quality: quality, bitrateKbps: brKbps, isTrial: isTrial)
     }
 
     public func fetchLyrics(songId: String) async throws -> [LyricLine] {

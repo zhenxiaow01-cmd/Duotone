@@ -22,7 +22,7 @@ enum VisualStageMode: String, CaseIterable, Identifiable, Codable {
 /// Deep cold obsidian (`#05070A`), crisp ice-white (`#E8ECEF`), cool slate (`#8A9099`),
 /// arctic cyan (`#00F5D4` / `#8FE9FF`), champagne (`#F4D28A`), and smoked dark glass.
 enum DuotoneDesign {
-    static let obsidian = Color(red: 0.020, green: 0.024, blue: 0.035)      // #050609 (--chill-ink / --fc-bg)
+    static let obsidian = Color(red: 0.014, green: 0.018, blue: 0.028)      // Exact match to Metal deepInk (#040507)
     static let charcoal = Color(red: 0.055, green: 0.063, blue: 0.078)      // #0E1014 (--fc-paper)
     static let ink = Color(red: 0.910, green: 0.925, blue: 0.937)           // #E8ECEF (--fc-ink)
     static let muted = Color(red: 0.541, green: 0.565, blue: 0.600)         // #8A9099 (--fc-muted)

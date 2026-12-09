@@ -121,7 +121,7 @@ public struct MetalStageView: UIViewRepresentable {
         speed: Float = 1.0,
         tiltX: Float = 0,
         tiltY: Float = 0,
-        stageCenterNDC: SIMD2<Float> = SIMD2<Float>(0, 0.14),
+        stageCenterNDC: SIMD2<Float> = SIMD2<Float>(0, 0),
         stageScale: Float = 1.0,
         isPaused: Bool = false
     ) {
@@ -154,7 +154,7 @@ public struct MetalStageView: UIViewRepresentable {
         mtkView.isPaused = isPaused
         mtkView.enableSetNeedsDisplay = false
         mtkView.framebufferOnly = true
-        mtkView.clearColor = MTLClearColor(red: 0.014, green: 0.018, blue: 0.026, alpha: 1.0)
+        mtkView.clearColor = MTLClearColor(red: 0.014, green: 0.018, blue: 0.028, alpha: 1.0)
 
         context.coordinator.setup(view: mtkView)
         mtkView.delegate = context.coordinator
@@ -210,7 +210,7 @@ public struct MetalStageView: UIViewRepresentable {
         var speed: Float = 1.0
         var tiltX: Float = 0
         var tiltY: Float = 0
-        var stageCenterNDC = SIMD2<Float>(0, 0.14)
+        var stageCenterNDC = SIMD2<Float>(0, 0)
         var stageScale: Float = 1.0
 
         private var smoothBass: Float = 0

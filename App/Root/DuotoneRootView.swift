@@ -39,6 +39,7 @@ struct DuotoneRootView: View {
     @AppStorage("bloomIntensity") private var bloomIntensity: Double = 1.08
     @AppStorage("motionSpeed") private var motionSpeed: Double = 1.0
     @AppStorage("spatial3DLyrics") private var spatial3DLyrics: Bool = true
+    @AppStorage("duoShowSplitPanel") private var showSplitPanel: Bool = true
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -79,10 +80,25 @@ struct DuotoneRootView: View {
     }
 
     private enum ResolvedLayoutMode: Equatable {
-        case compactOuter
+        case singlePane(isLargeCanvas: Bool, isLandscape: Bool)
         case unfoldedLandscapeSplit(leftWidth: CGFloat, rightWidth: CGFloat, creaseWidth: CGFloat)
         case unfoldedPortraitSplit(topHeight: CGFloat, bottomHeight: CGFloat)
         case tabletopHalfFold(topHeight: CGFloat, bottomHeight: CGFloat, creaseHeight: CGFloat)
+
+        var hasVisibleSplitPanel: Bool {
+            switch self {
+            case .singlePane: return false
+            default: return true
+            }
+        }
+
+        var supportsSplitToggle: Bool {
+            switch self {
+            case .singlePane(let isLarge, _): return isLarge
+            case .unfoldedLandscapeSplit, .unfoldedPortraitSplit: return true
+            case .tabletopHalfFold: return false
+            }
+        }
     }
 
     private func resolveLayoutMode(geo: GeometryProxy) -> (mode: ResolvedLayoutMode, cameraTopInset: CGFloat) {
@@ -114,9 +130,9 @@ struct DuotoneRootView: View {
             }
         }
 
-        // 2. Unfolded 7.6" iPhone Duo Inner Screen / iPad (strictly edge-to-edge!)
-        let isLargeCanvas = !hingeClosed && (horizontalSizeClass == .regular || w >= 540)
-        if isLargeCanvas {
+        // 2. Unfolded 7.6" iPhone Duo Inner Screen / iPad (matches MangoDuo's verified DuoLayoutMetrics!)
+        let isLargeCanvas = (horizontalSizeClass == .regular || w >= 540)
+        if isLargeCanvas && showSplitPanel && !immersiveMode {
             if w > h {
                 // Inner Landscape (e.g. 890x626 pt): 55% Left 3D Stage + 45% Right Studio Panel
                 let creaseW: CGFloat = (division != nil && division!.height > division!.width) ? max(division!.width, 12) : 12
@@ -124,71 +140,38 @@ struct DuotoneRootView: View {
                 let rightW = max(260, w - leftW - creaseW)
                 return (.unfoldedLandscapeSplit(leftWidth: w - rightW - creaseW, rightWidth: rightW, creaseWidth: creaseW), camInset)
             } else {
-                // Inner Portrait (e.g. 626x890 pt): Top 54% Hero 3D Stage + Player, Bottom 46% Studio Panel
-                let topH = floor(h * 0.54)
+                // Inner Portrait (e.g. 626x890 pt): Top 56% Hero 3D Stage + Player, Bottom 44% Studio Panel
+                let topH = floor(h * 0.56)
                 return (.unfoldedPortraitSplit(topHeight: topH, bottomHeight: h - topH), camInset)
             }
         }
 
-        // 3. Folded 5.4" Outer Screen or standard compact iPhone
-        return (.compactOuter, camInset)
-    }
-
-    private func particleTransform(for mode: ResolvedLayoutMode, canvasSize: CGSize) -> (centerNDC: SIMD2<Float>, scale: Float) {
-        let w = max(canvasSize.width, 1)
-        let h = max(canvasSize.height, 1)
-        switch mode {
-        case .compactOuter:
-            return (SIMD2<Float>(0, 0.19), 0.96)
-        case .unfoldedLandscapeSplit(let leftW, _, _):
-            let cx = Float(((leftW * 0.5) / w) * 2.0 - 1.0)
-            return (SIMD2<Float>(cx, 0.16), 0.78)
-        case .unfoldedPortraitSplit(let topH, _):
-            // Center cleanly inside upper half above the player bar
-            let cy = Float(1.0 - ((topH * 0.44) / h) * 2.0)
-            return (SIMD2<Float>(0, cy), 0.68)
-        case .tabletopHalfFold(let topH, _, _):
-            let cy = Float(1.0 - ((topH * 0.50) / h) * 2.0)
-            return (SIMD2<Float>(0, cy), 0.66)
-        }
+        // 3. Folded 5.4" Outer Screen, standard iPhone, or Full-Screen Cinema mode on unfolded Duo
+        return (.singlePane(isLargeCanvas: isLargeCanvas, isLandscape: w > h), camInset)
     }
 
     var body: some View {
         GeometryReader { geo in
             let resolved = resolveLayoutMode(geo: geo)
-            let particleTarget = particleTransform(for: resolved.mode, canvasSize: geo.size)
 
             ZStack {
+                // 0. Deep MineRadio obsidian base matching Metal deepInk exactly (zero seam!)
+                DuotoneDesign.obsidian
+                    .ignoresSafeArea()
+
                 // 1. Persistent 1x1 Apple Music Web Engine host
                 AppleMusicHiddenHostView(bridge: player.appleBridge)
                     .frame(width: 1, height: 1)
                     .opacity(0.01)
                     .allowsHitTesting(false)
 
-                // 2. Full-bleed 120Hz MineRadio GPU Engine (Cover Particles / Sonic Topography / Planet / Vinyl / Star River / Ink Ripple)
-                MetalStageView(
-                    preset: shaderPreset.wrappedValue,
-                    palette: colorExtractor.palette,
-                    artwork: colorExtractor.artworkImage,
-                    showParticles: stageMode.wrappedValue == .particleStage,
-                    bass: player.spectrum.bass,
-                    mid: player.spectrum.mid,
-                    treble: player.spectrum.treble,
-                    density: Float(particleDensity),
-                    bloom: Float(bloomIntensity),
-                    speed: Float(motionSpeed),
-                    tiltX: Float(tilt.tiltX),
-                    tiltY: Float(tilt.tiltY),
-                    stageCenterNDC: particleTarget.centerNDC,
-                    stageScale: particleTarget.scale
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .ignoresSafeArea()
-
-                // 3. True Edge-to-Edge Adaptive HStack/VStack Layout (ZERO top-left box shrinkage!)
+                // 2. True Edge-to-Edge Adaptive HStack/VStack Layout with Embedded Dead-Center 120Hz Metal Stage!
+                // Because MetalStageView lives directly inside the active stage container with stageCenterNDC = (0,0),
+                // the 14,400-point 3D cover portrait and 64-segment halo are MATHEMATICALLY GUARANTEED dead-center
+                // and can NEVER collide with the top search bar or drift off-axis in any posture!
                 switch resolved.mode {
-                case .compactOuter:
-                    compactOuterLayout(geo: geo, camInset: resolved.cameraTopInset)
+                case .singlePane(let isLarge, let isLandscape):
+                    singlePaneLayout(geo: geo, camInset: resolved.cameraTopInset, showSplitToggle: isLarge, isLandscape: isLandscape)
 
                 case .unfoldedLandscapeSplit(let leftW, let rightW, let creaseW):
                     HStack(spacing: 0) {
@@ -198,8 +181,11 @@ struct DuotoneRootView: View {
                         Color.clear
                             .frame(width: creaseW)
 
-                        studioInspectorCard(topPad: max(geo.safeAreaInsets.top, windowSafeInsets.top, 14), bottomPad: max(geo.safeAreaInsets.bottom, windowSafeInsets.bottom, 12))
-                            .frame(width: rightW, height: geo.size.height)
+                        studioInspectorCard(
+                            topPad: max(geo.safeAreaInsets.top, windowSafeInsets.top, 14),
+                            bottomPad: max(geo.safeAreaInsets.bottom, windowSafeInsets.bottom, 12)
+                        )
+                        .frame(width: rightW, height: geo.size.height)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -209,32 +195,29 @@ struct DuotoneRootView: View {
                             .frame(width: geo.size.width, height: topH)
 
                         studioInspectorCard(
-                            topPad: 8,
+                            topPad: 6,
                             bottomPad: max(geo.safeAreaInsets.bottom, windowSafeInsets.bottom, 12),
                             leadingPad: 12
                         )
-                            .frame(width: geo.size.width, height: bottomH)
+                        .frame(width: geo.size.width, height: bottomH)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 case .tabletopHalfFold(let topH, let bottomH, let creaseH):
                     VStack(spacing: 0) {
-                        GeometryReader { upperGeo in
-                            stageCenterpiece(size: upperGeo.size, lyricsTapAction: {
-                                stageMode.wrappedValue = stageMode.wrappedValue == .lyricsStage ? .particleStage : .lyricsStage
-                            })
-                        }
-                        .padding(12)
+                        embeddedMineRadioStage(lyricsTapAction: {
+                            stageMode.wrappedValue = stageMode.wrappedValue == .lyricsStage ? .particleStage : .lyricsStage
+                        })
                         .frame(width: geo.size.width, height: topH)
 
-                        Color.black.opacity(0.75)
+                        Color.black.opacity(0.85)
                             .frame(width: geo.size.width, height: creaseH)
 
                         VStack(spacing: 8) {
-                            mineRadioTopBar()
+                            mineRadioTopBar(isSplitVisible: true, showSplitToggle: false, isLandscape: false)
                                 .padding(.horizontal, 16)
                                 .padding(.top, 8)
-                            mineRadioBottomPlayerBar(compact: true)
+                            mineRadioBottomPlayerBar(compact: true, isSplitVisible: true)
                                 .padding(.horizontal, 14)
                             inspectorTabBar
                                 .padding(.horizontal, 16)
@@ -242,7 +225,7 @@ struct DuotoneRootView: View {
                                 .padding(.bottom, max(geo.safeAreaInsets.bottom, 8))
                         }
                         .frame(width: geo.size.width, height: bottomH)
-                        .background(DuotoneDesign.obsidian.opacity(0.86))
+                        .background(DuotoneDesign.obsidian)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -335,14 +318,50 @@ struct DuotoneRootView: View {
 
     // MARK: - Posture Sub-Layouts
 
-    private func compactOuterLayout(geo: GeometryProxy, camInset: CGFloat) -> some View {
+    /// Embedded dead-center 120Hz Metal 3D Stage + Lyrics/Vinyl overlay.
+    /// Always fills the exact open space between the top bar and bottom player bar with `stageCenterNDC = (0, 0)`.
+    private func embeddedMineRadioStage(lyricsTapAction: @escaping () -> Void) -> some View {
+        ZStack {
+            MetalStageView(
+                preset: shaderPreset.wrappedValue,
+                palette: colorExtractor.palette,
+                artwork: colorExtractor.artworkImage,
+                showParticles: stageMode.wrappedValue == .particleStage,
+                bass: player.spectrum.bass,
+                mid: player.spectrum.mid,
+                treble: player.spectrum.treble,
+                density: Float(particleDensity),
+                bloom: Float(bloomIntensity),
+                speed: Float(motionSpeed),
+                tiltX: Float(tilt.tiltX),
+                tiltY: Float(tilt.tiltY),
+                stageCenterNDC: SIMD2<Float>(0, 0),
+                stageScale: 1.0
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            GeometryReader { stageGeo in
+                stageCenterpiece(size: stageGeo.size, lyricsTapAction: lyricsTapAction)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+    }
+
+    private func singlePaneLayout(
+        geo: GeometryProxy,
+        camInset: CGFloat,
+        showSplitToggle: Bool,
+        isLandscape: Bool
+    ) -> some View {
         let winInsets = windowSafeInsets
         let topPad = max(geo.safeAreaInsets.top, winInsets.top, camInset, 20) + 6
         let bottomPad = max(geo.safeAreaInsets.bottom, winInsets.bottom, 14)
 
-        return VStack(spacing: 8) {
+        return VStack(spacing: 4) {
             if !immersiveMode {
-                mineRadioTopBar()
+                mineRadioTopBar(isSplitVisible: false, showSplitToggle: showSplitToggle, isLandscape: isLandscape)
                     .padding(.top, topPad)
                     .padding(.horizontal, 16)
                     .transition(.move(edge: .top).combined(with: .opacity))
@@ -350,17 +369,14 @@ struct DuotoneRootView: View {
                 Spacer().frame(height: topPad)
             }
 
-            GeometryReader { stageGeo in
-                stageCenterpiece(size: stageGeo.size, lyricsTapAction: {
-                    withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
-                        stageMode.wrappedValue = stageMode.wrappedValue == .lyricsStage ? .particleStage : .lyricsStage
-                    }
-                })
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            embeddedMineRadioStage(lyricsTapAction: {
+                withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
+                    stageMode.wrappedValue = stageMode.wrappedValue == .lyricsStage ? .particleStage : .lyricsStage
+                }
+            })
 
             if !immersiveMode {
-                mineRadioBottomPlayerBar(compact: geo.size.height < 710)
+                mineRadioBottomPlayerBar(compact: geo.size.height < 710, isSplitVisible: false)
                     .padding(.horizontal, 14)
                     .padding(.bottom, bottomPad)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -387,24 +403,21 @@ struct DuotoneRootView: View {
 
     private func unfoldedLeftStagePane(width: CGFloat, height: CGFloat, safeArea: EdgeInsets) -> some View {
         let winInsets = windowSafeInsets
-        let topPad = max(safeArea.top, winInsets.top, 16) + 4
+        let topPad = max(safeArea.top, winInsets.top, 14) + 4
         let bottomPad = max(safeArea.bottom, winInsets.bottom, 14)
 
-        return VStack(spacing: 10) {
-            mineRadioTopBar()
+        return VStack(spacing: 6) {
+            mineRadioTopBar(isSplitVisible: true, showSplitToggle: true, isLandscape: true)
                 .padding(.top, topPad)
                 .padding(.horizontal, 16)
 
-            GeometryReader { stageGeo in
-                stageCenterpiece(size: stageGeo.size, lyricsTapAction: {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                        activeTab = .lyrics
-                    }
-                })
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            embeddedMineRadioStage(lyricsTapAction: {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                    activeTab = .lyrics
+                }
+            })
 
-            mineRadioBottomPlayerBar(compact: height < 660)
+            mineRadioBottomPlayerBar(compact: height < 660, isSplitVisible: true)
                 .padding(.horizontal, 14)
                 .padding(.bottom, bottomPad)
         }
@@ -412,25 +425,22 @@ struct DuotoneRootView: View {
 
     private func unfoldedPortraitTopPane(width: CGFloat, height: CGFloat, safeArea: EdgeInsets, camInset: CGFloat) -> some View {
         let winInsets = windowSafeInsets
-        let topPad = max(safeArea.top, winInsets.top, camInset, 18) + 4
+        let topPad = max(safeArea.top, winInsets.top, camInset, 16) + 4
 
-        return VStack(spacing: 8) {
-            mineRadioTopBar()
+        return VStack(spacing: 4) {
+            mineRadioTopBar(isSplitVisible: true, showSplitToggle: true, isLandscape: false)
                 .padding(.top, topPad)
-                .padding(.horizontal, 18)
-
-            GeometryReader { stageGeo in
-                stageCenterpiece(size: stageGeo.size, lyricsTapAction: {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                        activeTab = .lyrics
-                    }
-                })
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            mineRadioBottomPlayerBar(compact: true)
                 .padding(.horizontal, 16)
-                .padding(.bottom, 10)
+
+            embeddedMineRadioStage(lyricsTapAction: {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                    activeTab = .lyrics
+                }
+            })
+
+            mineRadioBottomPlayerBar(compact: true, isSplitVisible: true)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 6)
         }
     }
 
@@ -473,13 +483,15 @@ struct DuotoneRootView: View {
 
     // MARK: - MineRadio Floating Top Search Bar + Quick Visual Preset Cycle + FX Cluster
 
-    private func mineRadioTopBar() -> some View {
+    private func mineRadioTopBar(isSplitVisible: Bool, showSplitToggle: Bool, isLandscape: Bool) -> some View {
         HStack(spacing: 7) {
             // MineRadio floating search capsule
             Button {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 activeTab = .search
-                showCompactDrawer = true
+                if !isSplitVisible {
+                    showCompactDrawer = true
+                }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
@@ -517,6 +529,23 @@ struct DuotoneRootView: View {
                 .liquidGlassCapsule()
             }
             .buttonStyle(.plain)
+
+            // iPhone Duo Unfolded Split-Panel Toggle (Dual-Pane Studio <-> Full-Screen Cinema)
+            if showSplitToggle {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
+                        showSplitPanel.toggle()
+                    }
+                } label: {
+                    Image(systemName: isLandscape ? "sidebar.right" : "rectangle.split.1x2")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(showSplitPanel ? DuotoneDesign.cyanAccent : DuotoneDesign.muted)
+                        .frame(width: 34, height: 34)
+                        .liquidGlassCapsule()
+                }
+                .buttonStyle(.plain)
+            }
 
             // FX Visual Console Button
             Button {
@@ -562,7 +591,7 @@ struct DuotoneRootView: View {
 
     // MARK: - Signature MineRadio Single-Bar Smoked-Glass Player (`#bottom-bar`)
 
-    private func mineRadioBottomPlayerBar(compact: Bool) -> some View {
+    private func mineRadioBottomPlayerBar(compact: Bool, isSplitVisible: Bool) -> some View {
         VStack(spacing: compact ? 7 : 10) {
             DuotoneScrubber(
                 currentTime: player.currentTime,
@@ -656,11 +685,13 @@ struct DuotoneRootView: View {
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     activeTab = .library
-                    showCompactDrawer = true
+                    if !isSplitVisible {
+                        showCompactDrawer = true
+                    }
                 } label: {
                     Image(systemName: "square.stack.3d.forward.dottedline")
                         .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(DuotoneDesign.muted)
+                        .foregroundStyle(isSplitVisible && activeTab == .library ? DuotoneDesign.cyanAccent : DuotoneDesign.muted)
                         .frame(width: 32, height: 32)
                 }
 
@@ -724,11 +755,13 @@ struct DuotoneRootView: View {
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     activeTab = .queue
-                    showCompactDrawer = true
+                    if !isSplitVisible {
+                        showCompactDrawer = true
+                    }
                 } label: {
                     Image(systemName: "list.bullet")
                         .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(DuotoneDesign.muted)
+                        .foregroundStyle(isSplitVisible && activeTab == .queue ? DuotoneDesign.cyanAccent : DuotoneDesign.muted)
                         .frame(width: 32, height: 32)
                 }
             }

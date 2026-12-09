@@ -37,6 +37,7 @@ final class AppleMusicWebBridge: NSObject, ObservableObject, AppleMusicEnginePro
     var onTimeUpdate: ((TimeInterval, TimeInterval) -> Void)?
     var onPlaybackStateChanged: ((Bool) -> Void)?
     var onTrackEnded: (() -> Void)?
+    var onError: ((String) -> Void)?
     var onCredentialsCaptured: ((String, String, String) -> Void)?
 
     let webView: WKWebView
@@ -197,6 +198,7 @@ final class AppleMusicWebBridge: NSObject, ObservableObject, AppleMusicEnginePro
         case "error":
             let msg = body["message"] as? String ?? "播放受限"
             statusMessage = "Apple Music: \(msg)"
+            onError?(msg)
         default:
             break
         }
@@ -287,7 +289,19 @@ final class AppleMusicWebBridge: NSObject, ObservableObject, AppleMusicEnginePro
           try {
             const mk = getMK();
             if (!mk) { post({ event: 'error', message: 'MusicKit 尚未就绪' }); return; }
-            await mk.setQueue({ song: songId, startPlaying: true });
+            const isLib = String(songId).startsWith('i.');
+            let queued = false;
+            try {
+              await mk.setQueue(isLib ? { librarySong: songId, startPlaying: true } : { song: songId, startPlaying: true });
+              queued = true;
+            } catch (firstErr) {
+              // Retry alternate queue descriptor (catalog vs library song ID)
+              await mk.setQueue(isLib ? { song: songId, startPlaying: true } : { librarySong: songId, startPlaying: true });
+              queued = true;
+            }
+            if (queued && !mk.isPlaying && typeof mk.play === 'function') {
+              await mk.play();
+            }
             post({ event: 'state', isPlaying: true });
           } catch (err) {
             post({ event: 'error', message: String(err && err.message || err) });
