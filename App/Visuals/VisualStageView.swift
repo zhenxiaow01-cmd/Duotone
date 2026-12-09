@@ -18,6 +18,7 @@ struct VisualStageCenterpiece: View {
     let availableSize: CGSize
     let lyrics: [LyricLine]
     let isLoadingLyrics: Bool
+    var spatial3DLyrics: Bool = true
     let currentTime: TimeInterval
     var onSeek: (TimeInterval) -> Void
     var onSkipNext: () -> Void
@@ -66,6 +67,7 @@ struct VisualStageCenterpiece: View {
                         isLoading: isLoadingLyrics,
                         currentTime: currentTime,
                         accentColor: accentColor,
+                        spatial3D: spatial3DLyrics,
                         onSeek: onSeek,
                         onRetry: onRetryLyrics
                     )

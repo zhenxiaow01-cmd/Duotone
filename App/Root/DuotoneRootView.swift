@@ -29,7 +29,13 @@ struct DuotoneRootView: View {
     @StateObject private var colorExtractor = AlbumColorExtractor()
 
     @AppStorage("visualStageMode") private var stageModeRaw: String = VisualStageMode.auraGlass.rawValue
-    @AppStorage("shaderPreset") private var shaderPresetRaw: Int = ShaderStagePreset.auraMesh.rawValue
+    @AppStorage("shaderPreset") private var shaderPresetRaw: Int = ShaderStagePreset.particleGalaxy.rawValue
+    @AppStorage("particleDensity") private var particleDensity: Double = 1.05
+    @AppStorage("bloomIntensity") private var bloomIntensity: Double = 1.15
+    @AppStorage("motionSpeed") private var motionSpeed: Double = 1.0
+    @AppStorage("spatial3DLyrics") private var spatial3DLyrics: Bool = true
+    @State private var immersiveMode: Bool = false
+    @State private var showVisualStudio: Bool = false
 
     @Environment(\.scenePhase) private var scenePhase
 
@@ -53,7 +59,7 @@ struct DuotoneRootView: View {
 
     private var shaderPreset: Binding<ShaderStagePreset> {
         Binding(
-            get: { ShaderStagePreset(rawValue: shaderPresetRaw) ?? .auraMesh },
+            get: { ShaderStagePreset(rawValue: shaderPresetRaw) ?? .particleGalaxy },
             set: { shaderPresetRaw = $0.rawValue }
         )
     }
@@ -73,15 +79,25 @@ struct DuotoneRootView: View {
                     .frame(width: 1, height: 1)
                     .opacity(0.01)
 
-                // 2. Edge-to-edge 120Hz audio-reactive Metal Stage Background
+                // 2. Edge-to-edge 120Hz MineRadio Particle Galaxy & Audio-Reactive Metal Background
                 MetalStageView(
                     preset: shaderPreset.wrappedValue,
                     palette: colorExtractor.palette,
                     bass: player.spectrum.bass,
                     mid: player.spectrum.mid,
-                    treble: player.spectrum.treble
+                    treble: player.spectrum.treble,
+                    density: Float(particleDensity),
+                    bloom: Float(bloomIntensity),
+                    speed: Float(motionSpeed)
                 )
                 .frame(width: geo.size.width, height: geo.size.height)
+                .onTapGesture {
+                    if immersiveMode {
+                        withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
+                            immersiveMode = false
+                        }
+                    }
+                }
 
                 // 3. Adaptive 3-Posture Full-Bleed Layout Engine
                 switch duo.posture {
@@ -160,6 +176,19 @@ struct DuotoneRootView: View {
                 showLoginSheet: $showLoginSheet
             )
         }
+        .sheet(isPresented: $showVisualStudio) {
+            VisualStudioSheet(
+                stageMode: stageMode,
+                shaderPreset: shaderPreset,
+                particleDensity: $particleDensity,
+                bloomIntensity: $bloomIntensity,
+                motionSpeed: $motionSpeed,
+                spatial3DLyrics: $spatial3DLyrics,
+                immersiveMode: $immersiveMode
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
         .sheet(item: $trackForPlaylistSheet) { track in
             AddToPlaylistSheet(track: track, libraryVM: libraryVM)
         }
@@ -177,9 +206,14 @@ struct DuotoneRootView: View {
         let bottomPad = max(safeArea.bottom, 14)
 
         return VStack(spacing: 10) {
-            topChromeBar(showPostureToggle: true)
-                .padding(.top, topPad)
-                .padding(.horizontal, 18)
+            if !immersiveMode {
+                topChromeBar(showPostureToggle: true)
+                    .padding(.top, topPad)
+                    .padding(.horizontal, 18)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            } else {
+                Spacer().frame(height: topPad)
+            }
 
             GeometryReader { stageGeo in
                 stageCenterpiece(size: stageGeo.size, compactLyricsAction: {
@@ -194,36 +228,46 @@ struct DuotoneRootView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, 14)
 
-            transportConsole(compact: duo.canvasSize.height < 710)
-                .padding(.horizontal, 18)
+            if !immersiveMode {
+                transportConsole(compact: duo.canvasSize.height < 710)
+                    .padding(.horizontal, 18)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
 
-            // Airy Liquid Glass Floating Navigation Dock
-            HStack(spacing: 0) {
-                ForEach(InspectorTab.allCases) { tab in
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        activeTab = tab
-                        showCompactDrawer = true
-                    } label: {
-                        VStack(spacing: 3) {
-                            Image(systemName: tab.iconName)
-                                .font(.system(size: 15, weight: .semibold))
-                            Text(tab.rawValue)
-                                .font(.system(size: 10, weight: .medium))
+                // Airy Liquid Glass Floating Navigation Dock
+                HStack(spacing: 0) {
+                    ForEach(InspectorTab.allCases) { tab in
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            activeTab = tab
+                            showCompactDrawer = true
+                        } label: {
+                            VStack(spacing: 3) {
+                                Image(systemName: tab.iconName)
+                                    .font(.system(size: 15, weight: .semibold))
+                                Text(tab.rawValue)
+                                    .font(.system(size: 10, weight: .medium))
+                            }
+                            .foregroundStyle(.white.opacity(0.9))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 9)
                         }
-                        .foregroundStyle(.white.opacity(0.9))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 9)
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
+                .padding(.horizontal, 8)
+                .liquidGlassCapsule(tint: colorExtractor.accentColor)
+                .padding(.horizontal, 22)
+                .padding(.bottom, bottomPad)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else {
+                Text("轻点屏幕恢复控制栏")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.32))
+                    .padding(.bottom, bottomPad + 6)
             }
-            .padding(.horizontal, 8)
-            .liquidGlassCapsule(tint: colorExtractor.accentColor)
-            .padding(.horizontal, 22)
-            .padding(.bottom, bottomPad)
         }
         .frame(width: duo.canvasSize.width, height: duo.canvasSize.height)
+        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: immersiveMode)
     }
 
     // MARK: - Posture 2: Unfolded Flat (7.6" Inner Screen) / Book Vertical Fold
@@ -328,6 +372,7 @@ struct DuotoneRootView: View {
             availableSize: size,
             lyrics: player.lyrics,
             isLoadingLyrics: player.isLoadingLyrics,
+            spatial3DLyrics: spatial3DLyrics,
             currentTime: player.currentTime,
             onSeek: { player.seek(to: $0) },
             onSkipNext: { player.nextTrack() },
@@ -341,29 +386,13 @@ struct DuotoneRootView: View {
 
     private func topChromeBar(showPostureToggle: Bool) -> some View {
         HStack(spacing: 8) {
-            // 3-Mode Visual Stage + 4-Shader Switcher
-            Menu {
-                Section("视觉美学舞台") {
-                    ForEach(VisualStageMode.allCases) { mode in
-                        Button {
-                            stageMode.wrappedValue = mode
-                        } label: {
-                            Label(mode.rawValue, systemImage: mode.iconName)
-                        }
-                    }
-                }
-                Section("120Hz Metal 动态画布") {
-                    ForEach(ShaderStagePreset.allCases) { preset in
-                        Button {
-                            shaderPreset.wrappedValue = preset
-                        } label: {
-                            Text(preset.title)
-                        }
-                    }
-                }
+            // MineRadio-inspired Live Visual Studio Console Trigger
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                showVisualStudio = true
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: stageMode.wrappedValue.iconName)
+                    Image(systemName: shaderPreset.wrappedValue.iconName)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(DuotoneDesign.champagne)
                     Text(stageMode.wrappedValue.rawValue)
@@ -374,6 +403,21 @@ struct DuotoneRootView: View {
                 .padding(.vertical, 7)
                 .liquidGlassCapsule()
             }
+
+            // Immersive Concert Mode Quick Toggle (MineRadio signature)
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) {
+                    immersiveMode.toggle()
+                }
+            } label: {
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .frame(width: 34, height: 34)
+                    .liquidGlassCapsule()
+            }
+            .accessibilityLabel("纯净沉浸观演模式")
 
             // Sleep Timer Quick Menu (inspired by YinDuo)
             Menu {
@@ -593,6 +637,7 @@ struct DuotoneRootView: View {
                 isLoading: player.isLoadingLyrics,
                 currentTime: player.currentTime,
                 accentColor: colorExtractor.accentColor,
+                spatial3D: spatial3DLyrics,
                 onSeek: { player.seek(to: $0) },
                 onRetry: { player.reloadLyrics() }
             )

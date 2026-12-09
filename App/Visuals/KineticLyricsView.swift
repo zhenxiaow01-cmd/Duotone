@@ -9,6 +9,7 @@ struct KineticLyricsView: View {
     var isLoading: Bool = false
     let currentTime: TimeInterval
     let accentColor: Color
+    var spatial3D: Bool = true
     var onSeek: (TimeInterval) -> Void
     var onRetry: (() -> Void)? = nil
 
@@ -134,28 +135,34 @@ struct KineticLyricsView: View {
 
     @ViewBuilder
     private func lyricRow(line: LyricLine, isActive: Bool, distance: Int) -> some View {
+        let signedDist = (line.id - (activeIndex ?? 0))
+        let tiltAngle: Double = spatial3D ? max(-26, min(26, Double(signedDist) * -8.5)) : 0
+        let depthScale: CGFloat = isActive ? 1.02 : max(0.84, 0.96 - CGFloat(distance) * 0.04)
+
         VStack(alignment: .leading, spacing: 6) {
             if isActive && !line.words.isEmpty {
                 verbatimText(words: line.words)
-                    .font(.system(size: 25, weight: .bold, design: .rounded))
+                    .font(.system(size: 27, weight: .bold, design: .rounded))
                     .lineSpacing(4)
             } else {
                 Text(line.text)
-                    .font(.system(size: isActive ? 25 : 20, weight: isActive ? .bold : .semibold, design: .rounded))
-                    .foregroundStyle(isActive ? .white : .white.opacity(max(0.22, 0.54 - Double(distance) * 0.08)))
+                    .font(.system(size: isActive ? 27 : 21, weight: isActive ? .bold : .semibold, design: .rounded))
+                    .foregroundStyle(isActive ? .white : .white.opacity(max(0.18, 0.54 - Double(distance) * 0.09)))
                     .lineSpacing(4)
             }
 
             if let translation = line.translation, !translation.isEmpty {
                 Text(translation)
-                    .font(.system(size: isActive ? 15 : 13, weight: .medium))
-                    .foregroundStyle(isActive ? DuotoneDesign.champagne.opacity(0.92) : .white.opacity(0.30))
+                    .font(.system(size: isActive ? 15.5 : 13, weight: .medium))
+                    .foregroundStyle(isActive ? DuotoneDesign.champagne.opacity(0.95) : .white.opacity(0.28))
             }
         }
-        .scaleEffect(isActive ? 1.0 : 0.94, anchor: .leading)
-        .blur(radius: isActive ? 0 : min(2.2, Double(distance) * 0.5))
-        .shadow(color: isActive ? accentColor.opacity(0.50) : .clear, radius: 14, x: 0, y: 4)
-        .animation(.easeOut(duration: 0.28), value: isActive)
+        .scaleEffect(depthScale, anchor: .leading)
+        .rotation3DEffect(.degrees(tiltAngle), axis: (x: 1, y: 0.12, z: 0), anchor: .leading, perspective: 0.55)
+        .blur(radius: isActive ? 0 : min(2.6, Double(distance) * 0.58))
+        .shadow(color: isActive ? accentColor.opacity(0.65) : .clear, radius: 18, x: 0, y: 4)
+        .shadow(color: isActive ? DuotoneDesign.champagne.opacity(0.28) : .clear, radius: 6, x: 0, y: 0)
+        .animation(.spring(response: 0.42, dampingFraction: 0.82), value: activeIndex)
     }
 
     private func verbatimText(words: [LyricWord]) -> Text {

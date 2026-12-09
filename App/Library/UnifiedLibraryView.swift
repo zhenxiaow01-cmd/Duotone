@@ -112,8 +112,41 @@ struct UnifiedLibraryView: View {
                         }
                         .buttonStyle(.plain)
 
-                        ForEach(libraryVM.hybridPlaylists) { pl in
-                            playlistRowLink(pl)
+                        // 3D CoverFlow Hybrid Playlist Shelf (MineRadio-inspired spatial vinyl sleeves)
+                        if !libraryVM.hybridPlaylists.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                LazyHStack(spacing: 16) {
+                                    ForEach(libraryVM.hybridPlaylists) { pl in
+                                        NavigationLink {
+                                            PlaylistDetailView(playlist: pl, libraryVM: libraryVM)
+                                        } label: {
+                                            VStack(alignment: .leading, spacing: 8) {
+                                                PlaylistCoverCollage(playlist: pl, size: 132)
+                                                    .shadow(color: .black.opacity(0.55), radius: 14, y: 8)
+                                                Text(pl.name)
+                                                    .font(.system(size: 13, weight: .bold))
+                                                    .foregroundStyle(.white)
+                                                    .lineLimit(1)
+                                                Text("\(pl.tracks.count) 首 · 双源混合")
+                                                    .font(.system(size: 11))
+                                                    .foregroundStyle(DuotoneDesign.champagne.opacity(0.8))
+                                            }
+                                            .frame(width: 132)
+                                            .visualEffect { content, proxy in
+                                                let midX = proxy.frame(in: .scrollView).midX
+                                                let viewW = max(proxy.bounds(of: .scrollView)?.width ?? 360, 1)
+                                                let norm = (midX - viewW * 0.5) / (viewW * 0.5)
+                                                return content
+                                                    .rotation3DEffect(.degrees(Double(-norm) * 14), axis: (x: 0, y: 1, z: 0), perspective: 0.65)
+                                                    .scaleEffect(max(0.88, 1.0 - abs(norm) * 0.09))
+                                            }
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                                .padding(.vertical, 8)
+                                .padding(.horizontal, 4)
+                            }
                         }
                     }
 

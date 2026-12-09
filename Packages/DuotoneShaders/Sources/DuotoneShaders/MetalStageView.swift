@@ -5,19 +5,31 @@ import UIKit
 import simd
 
 public enum ShaderStagePreset: Int, CaseIterable, Identifiable, Codable, Sendable {
+    case particleGalaxy = 4
+    case harmonicWave = 3
     case auraMesh = 0
     case inkRipple = 1
     case stardustPulse = 2
-    case harmonicWave = 3
 
     public var id: Int { rawValue }
 
     public var title: String {
         switch self {
+        case .particleGalaxy: return "星河粒子"
+        case .harmonicWave: return "声波丝带"
         case .auraMesh: return "极光流沙"
         case .inkRipple: return "水墨涟漪"
         case .stardustPulse: return "星尘微光"
-        case .harmonicWave: return "声波丝带"
+        }
+    }
+
+    public var iconName: String {
+        switch self {
+        case .particleGalaxy: return "sparkles"
+        case .harmonicWave: return "waveform.path"
+        case .auraMesh: return "aqi.medium"
+        case .inkRipple: return "drop.halffull"
+        case .stardustPulse: return "moon.stars"
         }
     }
 }
@@ -29,10 +41,10 @@ public struct StagePalette: Equatable, Sendable {
     public var c3: SIMD4<Float>
 
     public static let obsidianRose = StagePalette(
-        c0: SIMD4<Float>(0.92, 0.22, 0.36, 1.0), // Apple Rose Crimson
-        c1: SIMD4<Float>(0.85, 0.14, 0.22, 1.0), // NetEase Vermilion
-        c2: SIMD4<Float>(0.42, 0.16, 0.52, 1.0), // Midnight Plum
-        c3: SIMD4<Float>(0.16, 0.18, 0.32, 1.0)  // Deep Slate
+        c0: SIMD4<Float>(0.95, 0.24, 0.42, 1.0), // Luminous Rose Crimson
+        c1: SIMD4<Float>(0.90, 0.16, 0.24, 1.0), // NetEase Vermilion
+        c2: SIMD4<Float>(0.42, 0.20, 0.68, 1.0), // Deep Galactic Violet
+        c3: SIMD4<Float>(0.14, 0.24, 0.48, 1.0)  // Midnight Nebula Blue
     )
 
     public init(c0: SIMD4<Float>, c1: SIMD4<Float>, c2: SIMD4<Float>, c3: SIMD4<Float>) {
@@ -52,19 +64,27 @@ private struct StageUniforms {
     var touchPoint: SIMD2<Float>
     var touchImpulse: Float
     var mode: Int32
+    var density: Float
+    var bloom: Float
+    var speed: Float
+    var padding: Float
     var color0: SIMD4<Float>
     var color1: SIMD4<Float>
     var color2: SIMD4<Float>
     var color3: SIMD4<Float>
 }
 
-/// 60/120fps ProMotion GPU Metal background renderer that reacts to real-time audio spectrum & touch ripples.
+/// 120Hz ProMotion Metal visual stage renderer supporting MineRadio-style 3D Particle Galaxy
+/// & real-time Visual Console tuning (density, bloom, speed).
 public struct MetalStageView: UIViewRepresentable {
     public var preset: ShaderStagePreset
     public var palette: StagePalette
     public var bass: Float
     public var mid: Float
     public var treble: Float
+    public var density: Float
+    public var bloom: Float
+    public var speed: Float
     public var isPaused: Bool
 
     public init(
@@ -73,6 +93,9 @@ public struct MetalStageView: UIViewRepresentable {
         bass: Float,
         mid: Float,
         treble: Float,
+        density: Float = 1.0,
+        bloom: Float = 1.1,
+        speed: Float = 1.0,
         isPaused: Bool = false
     ) {
         self.preset = preset
@@ -80,6 +103,9 @@ public struct MetalStageView: UIViewRepresentable {
         self.bass = bass
         self.mid = mid
         self.treble = treble
+        self.density = density
+        self.bloom = bloom
+        self.speed = speed
         self.isPaused = isPaused
     }
 
@@ -95,7 +121,7 @@ public struct MetalStageView: UIViewRepresentable {
         mtkView.isPaused = isPaused
         mtkView.enableSetNeedsDisplay = false
         mtkView.framebufferOnly = true
-        mtkView.clearColor = MTLClearColor(red: 0.03, green: 0.03, blue: 0.04, alpha: 1.0)
+        mtkView.clearColor = MTLClearColor(red: 0.015, green: 0.016, blue: 0.028, alpha: 1.0)
 
         context.coordinator.setup(view: mtkView)
         mtkView.delegate = context.coordinator
@@ -113,6 +139,9 @@ public struct MetalStageView: UIViewRepresentable {
         context.coordinator.targetBass = bass
         context.coordinator.targetMid = mid
         context.coordinator.targetTreble = treble
+        context.coordinator.density = density
+        context.coordinator.bloom = bloom
+        context.coordinator.speed = speed
     }
 
     public final class Coordinator: NSObject, MTKViewDelegate {
@@ -120,12 +149,15 @@ public struct MetalStageView: UIViewRepresentable {
         private var pipelineState: MTLRenderPipelineState?
         private var startTime = CACurrentMediaTime()
 
-        var targetPreset: ShaderStagePreset = .auraMesh
+        var targetPreset: ShaderStagePreset = .particleGalaxy
         var targetPalette: StagePalette = .obsidianRose
         var currentPalette: StagePalette = .obsidianRose
         var targetBass: Float = 0
         var targetMid: Float = 0
         var targetTreble: Float = 0
+        var density: Float = 1.0
+        var bloom: Float = 1.1
+        var speed: Float = 1.0
 
         private var smoothBass: Float = 0
         private var smoothMid: Float = 0
@@ -179,8 +211,7 @@ public struct MetalStageView: UIViewRepresentable {
                 return
             }
 
-            // Smooth palette & spectrum interpolation for velvet transitions
-            let lerpSpeed: Float = 0.04
+            let lerpSpeed: Float = 0.045
             currentPalette.c0 = mix(currentPalette.c0, targetPalette.c0, t: lerpSpeed)
             currentPalette.c1 = mix(currentPalette.c1, targetPalette.c1, t: lerpSpeed)
             currentPalette.c2 = mix(currentPalette.c2, targetPalette.c2, t: lerpSpeed)
@@ -200,6 +231,10 @@ public struct MetalStageView: UIViewRepresentable {
                 touchPoint: touchPoint,
                 touchImpulse: touchImpulse,
                 mode: Int32(targetPreset.rawValue),
+                density: density,
+                bloom: bloom,
+                speed: speed,
+                padding: 0,
                 color0: currentPalette.c0,
                 color1: currentPalette.c1,
                 color2: currentPalette.c2,

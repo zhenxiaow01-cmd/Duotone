@@ -115,9 +115,9 @@ jobs:
             xcrun simctl io "$SIM_UDID" screenshot "${{ github.workspace }}/previews/$file"
           }
 
-          capture_mode "01_aura_glass.png" "流光液态" "0"
-          capture_mode "02_vinyl_atelier.png" "精密黑胶" "3"
-          capture_mode "03_lyrics_stage.png" "艺术舞台" "2"
+          capture_mode "01_mineradio_galaxy_aura.png" "流光液态" "4"
+          capture_mode "02_mineradio_vinyl_wave.png" "精密黑胶" "3"
+          capture_mode "03_mineradio_3d_lyrics.png" "艺术舞台" "4"
           ls -lh "${{ github.workspace }}/previews"
 
       - name: Upload Simulator Preview Screenshots
