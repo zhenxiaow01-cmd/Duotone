@@ -169,13 +169,22 @@ public actor NetEaseClient {
         )
         guard let playlist = json["playlist"] as? [String: Any] else { return [] }
         let rawTracks = playlist["tracks"] as? [[String: Any]] ?? []
-        if !rawTracks.isEmpty {
-            return rawTracks.compactMap(Self.parseTrack)
+        let trackIds = (playlist["trackIds"] as? [[String: Any]] ?? [])
+            .compactMap { ($0["id"] as? NSNumber)?.intValue }
+
+        // NetEase often truncates `tracks` to 10-20 songs while `trackIds` has the full list; batch-load all!
+        if trackIds.count > rawTracks.count {
+            let cappedIds = Array(trackIds.prefix(300))
+            var all: [UnifiedTrack] = []
+            for start in stride(from: 0, to: cappedIds.count, by: 100) {
+                let end = min(start + 100, cappedIds.count)
+                if let batch = try? await fetchTrackDetails(ids: Array(cappedIds[start..<end])) {
+                    all.append(contentsOf: batch)
+                }
+            }
+            if !all.isEmpty { return all }
         }
-        // Fallback: load full trackIds in batches if tracks array was truncated
-        let trackIds = (playlist["trackIds"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? Int }
-        guard !trackIds.isEmpty else { return [] }
-        return try await fetchTrackDetails(ids: Array(trackIds.prefix(200)))
+        return rawTracks.compactMap(Self.parseTrack)
     }
 
     public func fetchTrackDetails(ids: [Int]) async throws -> [UnifiedTrack] {

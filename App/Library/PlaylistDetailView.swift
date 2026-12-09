@@ -15,6 +15,15 @@ struct PlaylistDetailView: View {
     @State private var forkedToast: String?
 
     private var livePlaylist: UnifiedPlaylist {
+        if playlist.id == "duotone-favorites" {
+            return UnifiedPlaylist(
+                id: "duotone-favorites",
+                name: playlist.name,
+                description: playlist.description,
+                origin: .hybridLocal,
+                tracks: libraryVM.favoriteTracks
+            )
+        }
         if playlist.origin == .hybridLocal,
            let latest = libraryVM.hybridPlaylists.first(where: { $0.id == playlist.id }) {
             return latest

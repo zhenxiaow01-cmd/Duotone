@@ -86,9 +86,17 @@ public actor AppleMusicAPIClient {
     }
 
     public func fetchPlaylistTracks(playlistId: String) async throws -> [UnifiedTrack] {
-        let json = try await requestJSON(path: "/v1/me/library/playlists/\(playlistId)/tracks?limit=100")
-        let items = json["data"] as? [[String: Any]] ?? []
-        return items.compactMap(Self.parseTrack)
+        var all: [UnifiedTrack] = []
+        var nextPath: String? = "/v1/me/library/playlists/\(playlistId)/tracks?limit=100"
+        var pages = 0
+        while let path = nextPath, pages < 3 {
+            let json = try await requestJSON(path: path)
+            let items = json["data"] as? [[String: Any]] ?? []
+            all.append(contentsOf: items.compactMap(Self.parseTrack))
+            nextPath = json["next"] as? String
+            pages += 1
+        }
+        return all
     }
 
     public func fetchRecentlyPlayed(limit: Int = 25) async throws -> [UnifiedTrack] {

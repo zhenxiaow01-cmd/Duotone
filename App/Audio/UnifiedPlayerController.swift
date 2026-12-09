@@ -469,7 +469,10 @@ final class UnifiedPlayerController: ObservableObject {
         neteaseEngine.onTimeUpdate = { [weak self] cur, dur in
             guard let self, self.activeAudioPlatform == .netease else { return }
             self.currentTime = cur
-            if dur > 0 { self.duration = dur }
+            if dur > 0 && abs(self.duration - dur) > 1.0 {
+                self.duration = dur
+                self.updateNowPlayingInfo()
+            }
         }
         neteaseEngine.onTrackEnded = { [weak self] in
             guard let self, self.activeAudioPlatform == .netease else { return }
@@ -479,7 +482,10 @@ final class UnifiedPlayerController: ObservableObject {
         appleBridge.onTimeUpdate = { [weak self] cur, dur in
             guard let self, self.activeAudioPlatform == .appleMusic else { return }
             self.currentTime = cur
-            if dur > 0 { self.duration = dur }
+            if dur > 0 && abs(self.duration - dur) > 1.0 {
+                self.duration = dur
+                self.updateNowPlayingInfo()
+            }
         }
         appleBridge.onPlaybackStateChanged = { [weak self] playing in
             guard let self, self.activeAudioPlatform == .appleMusic else { return }

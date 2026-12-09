@@ -251,10 +251,20 @@ struct DuotoneRootView: View {
                     .padding(.bottom, bottomPad)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             } else {
-                Text("轻点屏幕恢复控制栏")
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundStyle(DuotoneDesign.muted.opacity(0.45))
-                    .padding(.bottom, bottomPad + 4)
+                Button {
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
+                        immersiveMode = false
+                    }
+                } label: {
+                    Label("退出沉浸", systemImage: "arrow.down.right.and.arrow.up.left")
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(DuotoneDesign.muted.opacity(0.75))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .liquidGlassCapsule()
+                }
+                .buttonStyle(.plain)
+                .padding(.bottom, bottomPad + 4)
             }
         }
         .frame(width: duo.canvasSize.width, height: duo.canvasSize.height)

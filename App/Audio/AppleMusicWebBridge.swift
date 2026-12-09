@@ -40,6 +40,8 @@ final class AppleMusicWebBridge: NSObject, ObservableObject, AppleMusicEnginePro
     var onCredentialsCaptured: ((String, String, String) -> Void)?
 
     let webView: WKWebView
+    weak var hiddenHostView: UIView?
+    private var pendingSongId: String?
     private var lastRequestedSongId: String?
 
     private override init() {
@@ -81,8 +83,22 @@ final class AppleMusicWebBridge: NSObject, ObservableObject, AppleMusicEnginePro
 
     func play(songId: String) {
         lastRequestedSongId = songId
+        guard isReady else {
+            pendingSongId = songId
+            statusMessage = "正在唤醒 Apple Music 播放引擎..."
+            return
+        }
+        pendingSongId = nil
         let escaped = songId.replacingOccurrences(of: "'", with: "")
         eval("window.__duotoneBridge && window.__duotoneBridge.playSong('\(escaped)')")
+    }
+
+    func reattachToHiddenHost() {
+        guard let host = hiddenHostView, webView.superview !== host else { return }
+        webView.removeFromSuperview()
+        webView.frame = host.bounds
+        webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        host.addSubview(webView)
     }
 
     func pause() {
@@ -149,6 +165,10 @@ final class AppleMusicWebBridge: NSObject, ObservableObject, AppleMusicEnginePro
         case "ready":
             isReady = true
             statusMessage = "Apple Music 播放引擎就绪"
+            if let queued = pendingSongId {
+                pendingSongId = nil
+                play(songId: queued)
+            }
         case "auth":
             let devToken = body["developerToken"] as? String ?? ""
             let userToken = body["musicUserToken"] as? String ?? ""
@@ -339,6 +359,7 @@ struct AppleMusicHiddenHostView: UIViewRepresentable {
     }
 
     private func attachIfNeeded(to container: UIView) {
+        bridge.hiddenHostView = container
         // Only dock into hidden container when not currently displayed in the interactive login sheet
         if bridge.webView.superview == nil {
             bridge.webView.frame = container.bounds
@@ -373,5 +394,6 @@ struct AppleMusicInteractiveWebView: UIViewRepresentable {
 
     static func dismantleUIView(_ uiView: UIView, coordinator: ()) {
         AppleMusicWebBridge.shared.webView.removeFromSuperview()
+        AppleMusicWebBridge.shared.reattachToHiddenHost()
     }
 }

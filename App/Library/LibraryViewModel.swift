@@ -190,6 +190,12 @@ final class LibraryViewModel: ObservableObject {
     }
 
     func removeTrack(trackId: String, fromHybridPlaylistId playlistId: String) {
+        if playlistId == "duotone-favorites" {
+            favoriteIdSet.remove(trackId)
+            favoriteTracks.removeAll { $0.id == trackId }
+            persistLocal()
+            return
+        }
         guard let idx = hybridPlaylists.firstIndex(where: { $0.id == playlistId }) else { return }
         hybridPlaylists[idx].tracks.removeAll { $0.id == trackId }
         hybridPlaylists[idx].updatedAt = Date()
@@ -197,6 +203,11 @@ final class LibraryViewModel: ObservableObject {
     }
 
     func moveTracks(inHybridPlaylistId playlistId: String, from source: IndexSet, to destination: Int) {
+        if playlistId == "duotone-favorites" {
+            favoriteTracks.move(fromOffsets: source, toOffset: destination)
+            persistLocal()
+            return
+        }
         guard let idx = hybridPlaylists.firstIndex(where: { $0.id == playlistId }) else { return }
         hybridPlaylists[idx].tracks.move(fromOffsets: source, toOffset: destination)
         hybridPlaylists[idx].updatedAt = Date()
@@ -227,7 +238,14 @@ final class LibraryViewModel: ObservableObject {
             energyCurve: plan.curatedEnergyCurve
         )
 
-        if saveAsNew || sourcePlaylist.origin != .hybridLocal {
+        if !saveAsNew && sourcePlaylist.id == "duotone-favorites" {
+            self.favoriteTracks = plan.orderedTracks
+            persistLocal()
+            var updated = sourcePlaylist
+            updated.tracks = plan.orderedTracks
+            updated.curationHistory.insert(snapshot, at: 0)
+            return updated
+        } else if saveAsNew || sourcePlaylist.origin != .hybridLocal {
             let newName = plan.titleSuggestion.isEmpty ? "\(sourcePlaylist.name) · AI 编排" : plan.titleSuggestion
             var created = UnifiedPlaylist(
                 name: newName,
@@ -266,6 +284,7 @@ final class LibraryViewModel: ObservableObject {
     func loadTracks(for playlist: UnifiedPlaylist) async -> [UnifiedTrack] {
         switch playlist.origin {
         case .hybridLocal:
+            if playlist.id == "duotone-favorites" { return favoriteTracks }
             return hybridPlaylists.first(where: { $0.id == playlist.id })?.tracks ?? playlist.tracks
         case .neteaseRemote:
             if let cached = loadedPlaylistTracks[playlist.id], !cached.isEmpty { return cached }
