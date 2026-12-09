@@ -153,7 +153,7 @@ struct SettingsView: View {
                 }
 
                 Section("关于双韵 Duotone") {
-                    LabeledContent("版本", value: "4.0.1 (双引擎稳播修复 × 居中粒子舞台 × Duo 分栏)")
+                    LabeledContent("版本", value: "4.0.2 (DeepSeek/AI 排歌容错修复 × 居中舞台)")
                     LabeledContent("免责声明", value: "个人学习自用，凭证仅存本机")
                 }
             }

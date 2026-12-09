@@ -64,7 +64,7 @@ struct AICuratorSheet: View {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(
                         LinearGradient(
-                            colors: [DuotoneDesign.appleRose, DuotoneDesign.neteaseVermilion],
+                            colors: [DuotoneDesign.cyanAccent, DuotoneDesign.iceCyan],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
@@ -72,7 +72,7 @@ struct AICuratorSheet: View {
                     .frame(width: 52, height: 52)
                 Image(systemName: "wand.and.stars")
                     .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(DuotoneDesign.obsidian)
             }
 
             VStack(alignment: .leading, spacing: 4) {
@@ -114,7 +114,7 @@ struct AICuratorSheet: View {
                                 if active {
                                     Image(systemName: "checkmark.circle.fill")
                                         .font(.system(size: 14))
-                                        .foregroundStyle(DuotoneDesign.appleRose)
+                                        .foregroundStyle(DuotoneDesign.cyanAccent)
                                 }
                             }
                             Text(style.rawValue)
@@ -130,10 +130,10 @@ struct AICuratorSheet: View {
                         .frame(maxWidth: .infinity, minHeight: 88, alignment: .topLeading)
                         .background(
                             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .fill(active ? DuotoneDesign.appleRose.opacity(0.18) : Color.white.opacity(0.06))
+                                .fill(active ? DuotoneDesign.cyanAccent.opacity(0.14) : Color.white.opacity(0.05))
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                        .strokeBorder(active ? DuotoneDesign.appleRose.opacity(0.7) : Color.white.opacity(0.1), lineWidth: 1)
+                                        .strokeBorder(active ? DuotoneDesign.cyanAccent.opacity(0.65) : Color.white.opacity(0.1), lineWidth: 1)
                                 )
                         )
                     }
@@ -166,7 +166,7 @@ struct AICuratorSheet: View {
         } label: {
             HStack(spacing: 10) {
                 if isGenerating {
-                    ProgressView().tint(.white)
+                    ProgressView().tint(DuotoneDesign.obsidian)
                     Text("AI 音乐总监正在试听编排...")
                 } else {
                     Image(systemName: "sparkles")
@@ -174,18 +174,18 @@ struct AICuratorSheet: View {
                 }
             }
             .font(.system(size: 15, weight: .bold))
-            .foregroundStyle(.white)
+            .foregroundStyle(DuotoneDesign.obsidian)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 15)
             .background(
                 LinearGradient(
-                    colors: [DuotoneDesign.appleRose, DuotoneDesign.neteaseVermilion],
+                    colors: [DuotoneDesign.cyanAccent, DuotoneDesign.iceCyan],
                     startPoint: .leading,
                     endPoint: .trailing
                 ),
                 in: RoundedRectangle(cornerRadius: 16, style: .continuous)
             )
-            .shadow(color: DuotoneDesign.appleRose.opacity(0.4), radius: 16, y: 6)
+            .shadow(color: DuotoneDesign.cyanAccent.opacity(0.32), radius: 16, y: 6)
         }
         .disabled(isGenerating || tracks.count < 2)
     }
@@ -227,7 +227,7 @@ struct AICuratorSheet: View {
                             .foregroundStyle(.white.opacity(0.45))
                         Label("AI 编排", systemImage: "circle.fill")
                             .font(.system(size: 10))
-                            .foregroundStyle(DuotoneDesign.appleRose)
+                            .foregroundStyle(DuotoneDesign.cyanAccent)
                     }
                 }
                 EnergyArcChart(
@@ -254,10 +254,10 @@ struct AICuratorSheet: View {
                     } label: {
                         Text("应用到当前歌单")
                             .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(DuotoneDesign.obsidian)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 13)
-                            .background(DuotoneDesign.appleRose, in: RoundedRectangle(cornerRadius: 14))
+                            .background(DuotoneDesign.cyanAccent, in: RoundedRectangle(cornerRadius: 14))
                     }
                 }
 
@@ -389,7 +389,7 @@ struct EnergyArcChart: View {
                 filledAreaPath(values: curated, in: geo.size)
                     .fill(
                         LinearGradient(
-                            colors: [DuotoneDesign.appleRose.opacity(0.35), .clear],
+                            colors: [DuotoneDesign.cyanAccent.opacity(0.32), .clear],
                             startPoint: .top,
                             endPoint: .bottom
                         )
@@ -398,7 +398,7 @@ struct EnergyArcChart: View {
                 curvePath(values: curated, in: geo.size)
                     .stroke(
                         LinearGradient(
-                            colors: [DuotoneDesign.champagne, DuotoneDesign.appleRose, DuotoneDesign.neteaseVermilion],
+                            colors: [DuotoneDesign.champagne, DuotoneDesign.cyanAccent, DuotoneDesign.iceCyan],
                             startPoint: .leading,
                             endPoint: .trailing
                         ),

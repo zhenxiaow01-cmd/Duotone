@@ -8,14 +8,14 @@
       "name": "双韵",
       "bundleIdentifier": "com.duotone.music",
       "developerName": "Duotone",
-      "version": "4.0.1",
+      "version": "4.0.2",
       "versionDate": "2026-12-09",
-      "versionDescription": "v4.0.1 播放稳定性与画面居中彻底修复版：1) 彻底修复「歌曲时好时坏/重播无声」根因——原生 AVPlayer 音频缓存改用真实扩展名(.flac/.mp3/.m4a)并启动自动清理旧版 .audio 损坏缓存、补齐网易云 CDN Referer/UA 鉴权头、增加 KVO 失败监听与 12 秒卡顿看门狗，断流/解码失败自动降级回退，彻底杜绝静默播不出；2) 修复 Apple Music 曲库 ID(i.xxx) 播放兼容与冷启动直接点播放无响应问题，跨平台无损镜像检索加 2.2 秒超时保护，失败时在 Apple Music 与网易云间双向自动兜底；3) 将 120Hz Metal 3D 粒子与声景地形舞台内嵌至顶部栏与底栏之间的弹性区域(stageCenterNDC 恒为 0,0)，修复 64 段全息频谱环横竖屏缩放比例与边缘无缝暗角融合，横竖屏与 iPhone Duo 展开/折叠切换时人物粒子与频谱环 100% 绝对居中且永不遮挡搜索栏；4) iPhone Duo 展开态新增顶栏分栏开关按钮，一键在「双栏工作室(左侧3D舞台+右侧/下方常驻歌词歌单AI)」与「全屏影院舞台」间切换。",
-      "downloadURL": "https://github.com/zhenxiaow01-cmd/Duotone/releases/download/v4.0.1/Duotone-unsigned.ipa",
+      "versionDescription": "v4.0.2 DeepSeek / AI 智能排歌解析彻底修复版：1) 修复 DeepSeek (deepseek-chat / deepseek-reasoner) 排歌报错「未返回合法 JSON 序列」——请求自动放宽至 max_tokens=8192 防止长歌单输出截断，重构容错 JSON 解析器，完整兼容浮点数/字符串能量值、思维链 <think> 标签、截断 JSON 自动修复补全、备用字段名与序号映射，确保零丢歌；2) 同步将 AI 歌单导演台界面统一升级为 MineRadio 黑曜石青金（#00F5D4 / #F4D28A）高级质感。",
+      "downloadURL": "https://github.com/zhenxiaow01-cmd/Duotone/releases/download/v4.0.2/Duotone-unsigned.ipa",
       "localizedDescription": "专为 iPhone Duo 折叠屏与 iOS 27.2 打造的 Apple Music × 网易云双源无损音乐播放器，原生融合 MineRadio 14,400 点 3D 封面粒子、声景地形与 AI 智能排歌。",
       "iconURL": "https://raw.githubusercontent.com/zhenxiaow01-cmd/Duotone/main/App/Assets.xcassets/AppIcon.appiconset/AppIcon-Default.png",
       "tintColor": "00F5D4",
-      "size": 7820000
+      "size": 7830000
     }
   ]
 }

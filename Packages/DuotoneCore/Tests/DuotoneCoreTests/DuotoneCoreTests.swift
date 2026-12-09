@@ -81,6 +81,29 @@ final class DuotoneCoreTests: XCTestCase {
         XCTAssertEqual(plan.titleSuggestion, "午夜双韵")
     }
 
+    func testCurationValidatorHandlesDeepSeekFloatEnergyThinkTagAndTruncatedTail() throws {
+        let t1 = UnifiedTrack(platform: .appleMusic, platformId: "101", title: "A", artist: "Artist 1", album: "Alb", duration: 200)
+        let t2 = UnifiedTrack(platform: .netease, platformId: "202", title: "B", artist: "Artist 2", album: "Alb", duration: 210)
+        let t3 = UnifiedTrack(platform: .netease, platformId: "303", title: "C", artist: "Artist 3", album: "Alb", duration: 190)
+
+        // Simulates DeepSeek returning <think> block, float/string energy, and hitting max_tokens mid-entry
+        let truncatedRaw = """
+        <think>Let me sequence these smoothly...</think>
+        {
+          "title_suggestion": "丝滑夜航",
+          "editorial_note": "由柔和渐进过渡",
+          "sequence": [
+            {"id": "202", "energy": 42.6, "mood": "微醺", "transition_note": "柔和开场"},
+            {"id": 3, "energy": "78", "mood": "律动", "transitionNote": "节奏自然抬升"},
+            {"id": "am:101", "energy": 60, "mood": "收
+        """
+        let plan = try CurationValidator.validate(rawJSON: truncatedRaw, inputTracks: [t1, t2, t3])
+        XCTAssertEqual(plan.orderedTracks.map(\.id), ["ncm:202", "ncm:303", "am:101"])
+        XCTAssertEqual(plan.entries[0].energy, 43)
+        XCTAssertEqual(plan.entries[1].energy, 78)
+        XCTAssertEqual(plan.titleSuggestion, "丝滑夜航")
+    }
+
     // MARK: - 3. iPhone Duo 3-Posture Geometry Tests
 
     func testDuoOuterCompactPosture() {

@@ -18,50 +18,124 @@ public enum AICuratorError: LocalizedError {
     }
 }
 
-/// Raw JSON schema expected from the LLM.
-struct RawCurationResponse: Decodable {
-    let titleSuggestion: String?
-    let editorialNote: String?
-    let sequence: [RawEntry]
-
-    struct RawEntry: Decodable {
-        let id: String
-        let energy: Int?
-        let mood: String?
-        let transitionNote: String?
-    }
-}
-
 /// Validates and repairs LLM output so zero tracks are ever lost, duplicated, or hallucinated.
+/// Tolerates float/string energies, alternate JSON keys, plain ID/index arrays, markdown fences,
+/// reasoning tags (`<think>...</think>`), and length-truncated JSON tails from DeepSeek/Gemini/OpenAI.
 public enum CurationValidator {
     public static func validate(
         rawJSON: String,
         inputTracks: [UnifiedTrack]
     ) throws -> CurationPlan {
-        let cleaned = extractJSONObject(from: rawJSON)
-        guard let data = cleaned.data(using: .utf8),
-              let decoded = try? JSONDecoder().decode(RawCurationResponse.self, from: data) else {
-            throw AICuratorError.malformedAIResponse("未返回合法 JSON 序列")
+        let stripped = stripThinkingAndFences(rawJSON)
+        guard let parsed = parseFlexibleJSON(from: stripped) else {
+            let preview = String(stripped.prefix(120)).replacingOccurrences(of: "\n", with: " ")
+            throw AICuratorError.malformedAIResponse("未返回合法 JSON 序列（片段：\(preview)）")
         }
 
-        let trackMap = Dictionary(uniqueKeysWithValues: inputTracks.map { ($0.id, $0) })
+        let trackById = Dictionary(uniqueKeysWithValues: inputTracks.map { ($0.id, $0) })
+        let trackByPlatformId = Dictionary(inputTracks.map { ($0.platformId, $0) }, uniquingKeysWith: { first, _ in first })
+
+        var titleSuggestion = ""
+        var editorialNote = ""
+        var rawItems: [Any] = []
+
+        if let dict = parsed as? [String: Any] {
+            titleSuggestion = (dict["titleSuggestion"] as? String)
+                ?? (dict["title_suggestion"] as? String)
+                ?? (dict["title"] as? String)
+                ?? ""
+            editorialNote = (dict["editorialNote"] as? String)
+                ?? (dict["editorial_note"] as? String)
+                ?? (dict["summary"] as? String)
+                ?? (dict["note"] as? String)
+                ?? ""
+
+            let seqKeys = ["sequence", "tracks", "playlist", "songs", "order", "items", "list"]
+            for key in seqKeys {
+                if let arr = dict[key] as? [Any], !arr.isEmpty {
+                    rawItems = arr
+                    break
+                }
+            }
+        } else if let arr = parsed as? [Any] {
+            rawItems = arr
+        }
+
         var seen = Set<String>()
         var validEntries: [CuratedTrackEntry] = []
         var orderedTracks: [UnifiedTrack] = []
 
-        for raw in decoded.sequence {
-            guard let track = trackMap[raw.id], !seen.contains(raw.id) else { continue }
-            seen.insert(raw.id)
-            validEntries.append(CuratedTrackEntry(
-                id: raw.id,
-                energy: raw.energy ?? 55,
-                mood: raw.mood ?? "流畅",
-                transitionNote: raw.transitionNote ?? ""
-            ))
-            orderedTracks.append(track)
+        func resolveTrack(rawId: Any?) -> UnifiedTrack? {
+            if let s = rawId as? String {
+                let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let exact = trackById[trimmed] { return exact }
+                if let byPlat = trackByPlatformId[trimmed] { return byPlat }
+                // Support 1-based numeric index strings like "1", "#1", "1."
+                let digits = trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "#. "))
+                if let idx = Int(digits), idx >= 1, idx <= inputTracks.count {
+                    return inputTracks[idx - 1]
+                }
+            } else if let num = rawId as? NSNumber {
+                let idx = num.intValue
+                if let byPlat = trackByPlatformId[String(idx)] { return byPlat }
+                if idx >= 1 && idx <= inputTracks.count {
+                    return inputTracks[idx - 1]
+                }
+            }
+            return nil
         }
 
-        // Append any tracks the model accidentally omitted so user never loses a single song
+        func parseEnergy(_ raw: Any?) -> Int {
+            if let i = raw as? Int { return min(100, max(0, i)) }
+            if let d = raw as? Double { return min(100, max(0, Int(d.rounded()))) }
+            if let n = raw as? NSNumber { return min(100, max(0, Int(n.doubleValue.rounded()))) }
+            if let s = raw as? String, let d = Double(s.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                return min(100, max(0, Int(d.rounded())))
+            }
+            return 55
+        }
+
+        for item in rawItems {
+            if let entryDict = item as? [String: Any] {
+                let rawId = entryDict["id"] ?? entryDict["trackId"] ?? entryDict["track_id"] ?? entryDict["index"] ?? entryDict["i"]
+                guard let track = resolveTrack(rawId: rawId), !seen.contains(track.id) else { continue }
+                seen.insert(track.id)
+                let energy = parseEnergy(entryDict["energy"] ?? entryDict["e"])
+                let mood = (entryDict["mood"] as? String)
+                    ?? (entryDict["m"] as? String)
+                    ?? (entryDict["tag"] as? String)
+                    ?? "流畅"
+                let note = (entryDict["transitionNote"] as? String)
+                    ?? (entryDict["transition_note"] as? String)
+                    ?? (entryDict["note"] as? String)
+                    ?? (entryDict["n"] as? String)
+                    ?? ""
+                validEntries.append(CuratedTrackEntry(
+                    id: track.id,
+                    energy: energy,
+                    mood: mood,
+                    transitionNote: note
+                ))
+                orderedTracks.append(track)
+            } else if let track = resolveTrack(rawId: item), !seen.contains(track.id) {
+                // Plain array of track IDs or 1-based indices
+                seen.insert(track.id)
+                validEntries.append(CuratedTrackEntry(
+                    id: track.id,
+                    energy: 55,
+                    mood: "流畅",
+                    transitionNote: ""
+                ))
+                orderedTracks.append(track)
+            }
+        }
+
+        // If the model failed to match ANY tracks at all, surface an informative error rather than silently returning unchanged order
+        guard !validEntries.isEmpty else {
+            throw AICuratorError.malformedAIResponse("模型未匹配到任何有效曲目 ID")
+        }
+
+        // Append any tracks the model accidentally omitted (or were cut off by max_tokens) so user never loses a single song
         for track in inputTracks where !seen.contains(track.id) {
             seen.insert(track.id)
             validEntries.append(CuratedTrackEntry(
@@ -73,30 +147,103 @@ public enum CurationValidator {
             orderedTracks.append(track)
         }
 
-        guard !orderedTracks.isEmpty else {
-            throw AICuratorError.malformedAIResponse("有效曲目为空")
-        }
-
         let energyById = Dictionary(uniqueKeysWithValues: validEntries.map { ($0.id, $0.energy) })
         let baseline = inputTracks.map { energyById[$0.id] ?? 50 }
 
         return CurationPlan(
-            titleSuggestion: decoded.titleSuggestion ?? "",
-            editorialNote: decoded.editorialNote ?? "已根据氛围与节奏衔接重新编排歌单顺序。",
+            titleSuggestion: titleSuggestion,
+            editorialNote: editorialNote.isEmpty ? "已根据氛围与节奏衔接重新编排歌单顺序。" : editorialNote,
             entries: validEntries,
             orderedTracks: orderedTracks,
             originalEnergyBaseline: baseline
         )
     }
 
-    /// Strips markdown code fences (```json ... ```) and extracts the outermost JSON object.
-    public static func extractJSONObject(from text: String) -> String {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let start = trimmed.firstIndex(of: "{"),
-              let end = trimmed.lastIndex(of: "}") else {
-            return trimmed
+    /// Removes `<think>...</think>` blocks (DeepSeek R1 / reasoning models) and markdown code fences.
+    public static func stripThinkingAndFences(_ text: String) -> String {
+        var s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let regex = try? NSRegularExpression(pattern: "<think>[\\s\\S]*?</think>", options: [.caseInsensitive]) {
+            s = regex.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "")
         }
-        return String(trimmed[start...end])
+        s = s.replacingOccurrences(of: "```json", with: "", options: .caseInsensitive)
+        s = s.replacingOccurrences(of: "```", with: "")
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Strips markdown code fences and extracts the outermost JSON object or array.
+    public static func extractJSONObject(from text: String) -> String {
+        let trimmed = stripThinkingAndFences(text)
+        if let start = trimmed.firstIndex(of: "{"),
+           let end = trimmed.lastIndex(of: "}"),
+           start <= end {
+            return String(trimmed[start...end])
+        }
+        if let start = trimmed.firstIndex(of: "["),
+           let end = trimmed.lastIndex(of: "]"),
+           start <= end {
+            return String(trimmed[start...end])
+        }
+        return trimmed
+    }
+
+    /// Parses valid JSON directly, or repairs length-truncated JSON objects/arrays cleanly.
+    private static func parseFlexibleJSON(from text: String) -> Any? {
+        let extracted = extractJSONObject(from: text)
+        if let data = extracted.data(using: .utf8),
+           let obj = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) {
+            return obj
+        }
+
+        // Repair trailing commas (e.g. `}, ]` -> `}]`)
+        if let trailingComma = try? NSRegularExpression(pattern: ",\\s*([\\]\\}])") {
+            let fixed = trailingComma.stringByReplacingMatches(
+                in: extracted,
+                range: NSRange(extracted.startIndex..., in: extracted),
+                withTemplate: "$1"
+            )
+            if let data = fixed.data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) {
+                return obj
+            }
+        }
+
+        // Repair truncated JSON when DeepSeek/LLM hits max_tokens mid-sequence:
+        // Trim back to the last complete `}` inside the array and close `]}`!
+        guard let objStart = text.firstIndex(of: "{") else { return nil }
+        let slice = String(text[objStart...])
+        var searchEnd = slice.endIndex
+        for _ in 0..<8 {
+            guard let braceRange = slice.range(of: "}", options: .backwards, range: slice.startIndex..<searchEnd) else {
+                break
+            }
+            let prefix = String(slice[..<braceRange.upperBound])
+            for closing in ["]}", "}", "]}"] {
+                let candidate = prefix + closing
+                if let data = candidate.data(using: .utf8),
+                   let obj = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) {
+                    return obj
+                }
+            }
+            searchEnd = braceRange.lowerBound
+        }
+
+        // Final regex rescue: extract every complete `{"id":...}` or `{"i":...}` entry individually
+        if let entryRegex = try? NSRegularExpression(pattern: "\\{[^{}]*\"(?:id|i|index)\"\\s*:[^{}]*\\}") {
+            let matches = entryRegex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            var rescued: [[String: Any]] = []
+            for m in matches {
+                if let r = Range(m.range, in: text),
+                   let d = String(text[r]).data(using: .utf8),
+                   let dict = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+                    rescued.append(dict)
+                }
+            }
+            if !rescued.isEmpty {
+                return ["sequence": rescued]
+            }
+        }
+
+        return nil
     }
 }
 
@@ -122,33 +269,27 @@ public actor AICuratorService {
         guard tracks.count >= 2 else { throw AICuratorError.emptyPlaylist }
         guard let endpoint = URL(string: config.baseURL) else { throw AICuratorError.invalidEndpoint }
 
-        // For very large playlists (> 80 tracks), curate the first 80 in detail and preserve tail cleanly
+        // Curate up to 80 tracks cleanly in one shot without blowing model output token caps
         let workingTracks = Array(tracks.prefix(80))
         let overflowTracks = tracks.count > 80 ? Array(tracks.dropFirst(80)) : []
 
         let systemPrompt = """
-        You are an elite Apple Music & Hi-Fi vinyl music director specializing in cross-genre playlist sequencing (Mandopop, Cantopop, J-Pop, Western Pop/Indie/R&B/Electronic/Classical).
-        Your goal is to reorder the user's tracks so the listening experience feels cohesive, emotionally resonant, and sonically seamless — like a handcrafted album or master DJ set.
+        You are an elite music director specializing in cross-genre playlist sequencing (Mandopop, Cantopop, J-Pop, Western Pop/Indie/R&B/Electronic/Classical).
+        Reorder the user's tracks into a cohesive, emotionally resonant listening arc.
         Rules:
-        1. Include EVERY input track `id` EXACTLY ONCE in `sequence`. Never invent or drop any `id`.
+        1. Include EVERY input track `id` EXACTLY ONCE in `sequence` (copy the exact `id` string like "am:123" or "ncm:456"). Never invent or drop any `id`.
         2. Avoid consecutive songs by the same artist unless stylistically unavoidable.
-        3. Estimate an `energy` integer (0-100) for each track, a concise Chinese 2-4 char `mood` tag, and a short Chinese `transitionNote` (<= 18 chars) explaining the sonic/emotional bridge.
-        4. Write a tasteful Chinese `editorialNote` (<= 90 chars) describing the overall arc.
-        5. Respond ONLY with a valid JSON object matching this exact schema:
-        {
-          "titleSuggestion": "string",
-          "editorialNote": "string",
-          "sequence": [
-            { "id": "exact_track_id", "energy": 65, "mood": "微醺", "transitionNote": "柔和钢琴引入" }
-          ]
-        }
+        3. For each track, provide integer `energy` (0-100), concise Chinese 2-4 char `mood`, and brief Chinese `transitionNote` (<= 12 chars) to keep output compact.
+        4. Provide a concise Chinese `editorialNote` (<= 80 chars) describing the overall arc.
+        5. Output ONLY a single raw JSON object (no markdown, no explanation) matching:
+        {"titleSuggestion":"string","editorialNote":"string","sequence":[{"id":"exact_id","energy":65,"mood":"微醺","transitionNote":"柔和钢琴引入"}]}
         """
 
         let trackLines = workingTracks.enumerated().map { idx, t in
             let meta = [t.album, t.genre, t.releaseYear.map(String.init)]
                 .compactMap { $0 }
                 .filter { !$0.isEmpty }
-                .joined(separator: " · ")
+                .joined(separator: "·")
             return "\(idx + 1). id=\"\(t.id)\" | \(t.title) - \(t.artist) (\(t.formattedDuration))\(meta.isEmpty ? "" : " [\(meta)]")"
         }.joined(separator: "\n")
 
@@ -158,23 +299,30 @@ public actor AICuratorService {
         编排指引：\(style.promptGuideline)
         \(customInstruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : "用户附加要求：\(customInstruction)")
 
-        曲目列表（共 \(workingTracks.count) 首）：
+        请返回严格合法的 JSON 对象。曲目列表（共 \(workingTracks.count) 首）：
         \(trackLines)
         """
 
-        let requestBody: [String: Any] = [
+        var requestBody: [String: Any] = [
             "model": config.model,
             "temperature": config.temperature,
-            "response_format": ["type": "json_object"],
+            "max_tokens": 8192,
             "messages": [
                 ["role": "system", "content": systemPrompt],
                 ["role": "user", "content": userPrompt]
             ]
         ]
 
+        // Only pass response_format json_object for models that support it (skip deepseek-reasoner / o1 / o3)
+        let modelLower = config.model.lowercased()
+        let isReasoningModel = modelLower.contains("reasoner") || modelLower.hasPrefix("o1") || modelLower.hasPrefix("o3")
+        if !isReasoningModel {
+            requestBody["response_format"] = ["type": "json_object"]
+        }
+
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
-        request.timeoutInterval = 90
+        request.timeoutInterval = 110
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(trimmedKey)", forHTTPHeaderField: "Authorization")
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
@@ -242,10 +390,22 @@ public actor AICuratorService {
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let choices = json["choices"] as? [[String: Any]],
               let first = choices.first,
-              let message = first["message"] as? [String: Any],
-              let content = message["content"] as? String else {
-            throw AICuratorError.malformedAIResponse("缺少 choices[0].message.content")
+              let message = first["message"] as? [String: Any] else {
+            throw AICuratorError.malformedAIResponse("缺少 choices[0].message")
         }
-        return content
+        if let content = message["content"] as? String, !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return content
+        }
+        // Some reasoning/multimodal providers return content as array of text parts or in reasoning_content
+        if let parts = message["content"] as? [[String: Any]] {
+            let joined = parts.compactMap { $0["text"] as? String }.joined(separator: "\n")
+            if !joined.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return joined
+            }
+        }
+        if let reasoning = message["reasoning_content"] as? String, !reasoning.isEmpty {
+            return reasoning
+        }
+        throw AICuratorError.malformedAIResponse("AI 返回正文为空")
     }
 }
