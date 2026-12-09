@@ -7,7 +7,7 @@ struct DuotoneScrubber: View {
     let currentTime: TimeInterval
     let duration: TimeInterval
     let accentColor: Color
-    let quality: AudioQuality?
+    let qualityLabel: String?
     var onSeek: (TimeInterval) -> Void
 
     @State private var dragFraction: CGFloat?
@@ -81,8 +81,8 @@ struct DuotoneScrubber: View {
                 Text(formatTime(displayedCurrentTime))
                     .foregroundStyle(isDragging ? DuotoneDesign.cyanAccent : DuotoneDesign.muted)
                 Spacer()
-                if let quality {
-                    Text(quality.rawValue)
+                if let qualityLabel, !qualityLabel.isEmpty {
+                    Text(qualityLabel)
                         .font(.system(size: 8.5, weight: .bold, design: .monospaced))
                         .foregroundStyle(DuotoneDesign.champagne.opacity(0.9))
                         .padding(.horizontal, 6)

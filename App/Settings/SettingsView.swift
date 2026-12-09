@@ -112,11 +112,22 @@ struct SettingsView: View {
                     }
                 }
 
-                Section("播放与音频缓存") {
-                    Picker("网易云优先音质", selection: $player.preferredNetEaseQuality) {
-                        Text("无损 FLAC（VIP）").tag("lossless")
-                        Text("极高音质").tag("exhigh")
+                Section("Hi-Fi 无损音质与播放") {
+                    Picker("最高音质档位（自动向下兼容）", selection: $player.preferredNetEaseQuality) {
+                        Text("超清母带 Master (24bit/192kHz)").tag("jymaster")
+                        Text("Hi-Res 无损 (24bit/96kHz)").tag("hires")
+                        Text("SQ 无损 FLAC").tag("lossless")
+                        Text("极高音质 320k").tag("exhigh")
                         Text("标准音质").tag("standard")
+                    }
+
+                    Toggle(isOn: $player.preferLosslessCrossSource) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("跨平台无损音质优先")
+                            Text("播 Apple Music 歌曲时若网易云有真无损 FLAC/Hi-Res，自动优先硬解无损流")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
 
                     Picker("网易云切歌淡入淡出", selection: $player.crossfadeSeconds) {
@@ -142,7 +153,7 @@ struct SettingsView: View {
                 }
 
                 Section("关于双韵 Duotone") {
-                    LabeledContent("版本", value: "3.0.0 (MineRadio × iPhone Duo)")
+                    LabeledContent("版本", value: "3.1.0 (MineRadio × Hi-Res × iPhone Duo)")
                     LabeledContent("免责声明", value: "个人学习自用，凭证仅存本机")
                 }
             }

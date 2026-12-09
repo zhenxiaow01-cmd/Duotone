@@ -454,7 +454,7 @@ struct DuotoneRootView: View {
                 currentTime: player.currentTime,
                 duration: player.duration,
                 accentColor: DuotoneDesign.cyanAccent,
-                quality: player.currentTrack?.quality,
+                qualityLabel: player.activeQualityLabel ?? player.currentTrack?.quality.rawValue,
                 onSeek: { player.seek(to: $0) }
             )
 

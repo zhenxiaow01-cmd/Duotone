@@ -222,15 +222,24 @@ public actor NetEaseClient {
 
     // MARK: - Playback URL & Verbatim Lyrics
 
-    public func fetchStreamURL(songId: String, level: String = "exhigh") async throws -> (url: URL, quality: AudioQuality) {
-        let fallbackLevels = [level, "exhigh", "higher", "standard"].reduce(into: [String]()) { acc, item in
-            if !acc.contains(item) { acc.append(item) }
-        }
+    public struct StreamResult: Sendable {
+        public let url: URL
+        public let quality: AudioQuality
+        public let bitrateKbps: Int
+        public let isTrial: Bool
+    }
+
+    public func fetchStreamURL(songId: String, level: String = "hires", allowTrial: Bool = true) async throws -> StreamResult {
+        let ladder = ["jymaster", "hires", "lossless", "exhigh", "higher", "standard"]
+        let startIdx = ladder.firstIndex(of: level) ?? 1
+        let fallbackLevels = Array(ladder[startIdx...])
+
         for attempt in fallbackLevels {
+            let wantsFlac = (attempt == "jymaster" || attempt == "hires" || attempt == "lossless" || attempt == "sky")
             let payload: [String: Any] = [
                 "ids": "[\(songId)]",
                 "level": attempt,
-                "encodeType": "aac"
+                "encodeType": wantsFlac ? "flac" : "aac"
             ]
             if let json = try? await postWeapi(path: "/weapi/song/enhance/player/url/v1", body: payload),
                let list = json["data"] as? [[String: Any]],
@@ -238,11 +247,28 @@ public actor NetEaseClient {
                let urlStr = first["url"] as? String,
                !urlStr.isEmpty,
                let url = Self.httpsURL(urlStr) {
+                let isTrial = (first["freeTrialInfo"] as? [String: Any]) != nil
+                if isTrial && !allowTrial {
+                    continue
+                }
                 let levelStr = (first["level"] as? String ?? attempt).lowercased()
-                let quality: AudioQuality = levelStr.contains("lossless") || levelStr.contains("hires")
-                    ? .lossless
-                    : (levelStr.contains("exhigh") ? .high : .standard)
-                return (url, quality)
+                let typeStr = (first["type"] as? String ?? "").lowercased()
+                let brRaw = (first["br"] as? NSNumber)?.intValue ?? 0
+                let brKbps = brRaw > 1000 ? brRaw / 1000 : brRaw
+
+                let quality: AudioQuality
+                if levelStr.contains("jymaster") || levelStr.contains("sky") {
+                    quality = .master
+                } else if levelStr.contains("hires") {
+                    quality = .hiRes
+                } else if levelStr.contains("lossless") || typeStr == "flac" || brKbps >= 700 {
+                    quality = .lossless
+                } else if levelStr.contains("exhigh") || brKbps >= 300 {
+                    quality = .high
+                } else {
+                    quality = .standard
+                }
+                return StreamResult(url: url, quality: quality, bitrateKbps: brKbps, isTrial: isTrial)
             }
         }
         throw NetEaseError.streamUnavailable

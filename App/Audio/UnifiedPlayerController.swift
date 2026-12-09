@@ -33,6 +33,8 @@ final class UnifiedPlayerController: ObservableObject {
     static let shared = UnifiedPlayerController()
 
     @Published private(set) var currentTrack: UnifiedTrack?
+    @Published private(set) var activeAudioPlatform: MusicPlatform?
+    @Published private(set) var activeQualityLabel: String?
     @Published private(set) var queue: [UnifiedTrack] = []
     @Published private(set) var currentIndex: Int = 0
     @Published private(set) var isPlaying: Bool = false
@@ -48,7 +50,8 @@ final class UnifiedPlayerController: ObservableObject {
     @Published var shuffleEnabled: Bool = false
     @Published var repeatMode: RepeatMode = .all
     @AppStorage("crossfadeSeconds") var crossfadeSeconds: Double = 2.0
-    @AppStorage("preferredNetEaseQuality") var preferredNetEaseQuality: String = "exhigh"
+    @AppStorage("preferredNetEaseQuality") var preferredNetEaseQuality: String = "hires"
+    @AppStorage("preferLosslessCrossSource") var preferLosslessCrossSource: Bool = true
 
     var onTrackPlayed: ((UnifiedTrack) -> Void)?
 
@@ -98,7 +101,7 @@ final class UnifiedPlayerController: ObservableObject {
         if isPlaying {
             pause()
         } else {
-            resume(platform: currentTrack.platform)
+            resume(platform: activeAudioPlatform ?? currentTrack.platform)
         }
     }
 
@@ -161,8 +164,8 @@ final class UnifiedPlayerController: ObservableObject {
     func seek(to seconds: TimeInterval) {
         let clamped = max(0, min(duration > 0 ? duration : seconds, seconds))
         currentTime = clamped
-        guard let track = currentTrack else { return }
-        switch track.platform {
+        guard let platform = activeAudioPlatform ?? currentTrack?.platform else { return }
+        switch platform {
         case .appleMusic:
             appleBridge.seek(to: clamped)
         case .netease:
@@ -214,6 +217,8 @@ final class UnifiedPlayerController: ObservableObject {
     /// Populates a deterministic preview state solely for automated CI simulator screenshots (`DUOTONE_DEMO=1`).
     func loadDemoPreviewState(track: UnifiedTrack) {
         currentTrack = track
+        activeAudioPlatform = track.platform
+        activeQualityLabel = "Hi-Res · 1820k"
         queue = [track]
         currentTime = 46.5
         duration = track.duration
@@ -267,6 +272,8 @@ final class UnifiedPlayerController: ObservableObject {
     private func startTrack(_ track: UnifiedTrack) {
         configureAudioSession()
         currentTrack = track
+        activeAudioPlatform = track.platform
+        activeQualityLabel = track.quality.rawValue
         currentTime = 0
         duration = track.duration
         isLoadingTrack = true
@@ -276,20 +283,51 @@ final class UnifiedPlayerController: ObservableObject {
         updateNowPlayingInfo()
         loadLyrics(for: track, forceRefresh: false)
 
+        let desiredQuality = preferredNetEaseQuality
+        let wantLosslessUpgrade = preferLosslessCrossSource
+
         switch track.platform {
         case .appleMusic:
-            neteaseEngine.pause()
-            appleBridge.play(songId: track.platformId)
-            isPlaying = true
-            isLoadingTrack = false
+            Task {
+                // YinDuo-style Audiophile Source Priority:
+                // If NetEase is logged in and holds a full lossless/Hi-Res FLAC stream of this exact song,
+                // upgrade playback transparently to native bit-perfect AVPlayer FLAC!
+                if wantLosslessUpgrade, await NetEaseClient.shared.isLoggedIn,
+                   let upgrade = await findLosslessNetEaseMirror(for: track, level: desiredQuality) {
+                    guard self.currentTrack?.id == track.id else { return }
+                    self.appleBridge.pause()
+                    self.activeAudioPlatform = .netease
+                    let brTag = upgrade.bitrateKbps > 0 ? " · \(upgrade.bitrateKbps)k" : ""
+                    self.activeQualityLabel = "\(upgrade.quality.rawValue)\(brTag)"
+                    self.neteaseEngine.play(
+                        url: upgrade.url,
+                        cacheKey: "ncm_mirror_\(track.id)",
+                        crossfadeSeconds: self.crossfadeSeconds
+                    )
+                    self.isPlaying = true
+                    self.isLoadingTrack = false
+                    self.updateNowPlayingInfo()
+                    return
+                }
+
+                guard self.currentTrack?.id == track.id else { return }
+                self.neteaseEngine.pause()
+                self.activeAudioPlatform = .appleMusic
+                self.activeQualityLabel = "AM AAC"
+                self.appleBridge.play(songId: track.platformId)
+                self.isPlaying = true
+                self.isLoadingTrack = false
+            }
 
         case .netease:
             appleBridge.pause()
-            let desiredQuality = preferredNetEaseQuality
             Task {
                 do {
                     let stream = try await NetEaseClient.shared.fetchStreamURL(songId: track.platformId, level: desiredQuality)
                     guard self.currentTrack?.id == track.id else { return }
+                    self.activeAudioPlatform = .netease
+                    let brTag = stream.bitrateKbps > 0 ? " · \(stream.bitrateKbps)k" : ""
+                    self.activeQualityLabel = "\(stream.quality.rawValue)\(brTag)"
                     self.neteaseEngine.play(
                         url: stream.url,
                         cacheKey: track.id,
@@ -306,6 +344,35 @@ final class UnifiedPlayerController: ObservableObject {
                 }
             }
         }
+    }
+
+    /// Searches NetEase for an exact title+artist+duration match with a full (non-trial) FLAC/Hi-Res stream.
+    private func findLosslessNetEaseMirror(for track: UnifiedTrack, level: String) async -> NetEaseClient.StreamResult? {
+        let cleanTitle = LyricsParser.cleanTitleForMatching(track.title)
+        let primaryArtist = track.artist.components(separatedBy: CharacterSet(charactersIn: "/,&、")).first?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? track.artist
+        let query = "\(cleanTitle) \(primaryArtist)".trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty,
+              let candidates = try? await NetEaseClient.shared.searchTracks(query: query, limit: 5) else {
+            return nil
+        }
+
+        let targetTitle = cleanTitle.lowercased()
+        let targetArtist = primaryArtist.lowercased()
+        let best = candidates.first { cand in
+            let ct = LyricsParser.cleanTitleForMatching(cand.title).lowercased()
+            let ca = cand.artist.lowercased()
+            let titleMatch = (ct == targetTitle || ct.contains(targetTitle) || targetTitle.contains(ct))
+            let artistMatch = targetArtist.isEmpty || ca.contains(targetArtist) || targetArtist.contains(ca)
+            let durOk = track.duration <= 10 || cand.duration <= 10 || abs(cand.duration - track.duration) <= 7.0
+            return titleMatch && artistMatch && durOk
+        }
+        guard let match = best,
+              let stream = try? await NetEaseClient.shared.fetchStreamURL(songId: match.platformId, level: level, allowTrial: false),
+              stream.quality.isLosslessOrHigher else {
+            return nil
+        }
+        return stream
     }
 
     private func loadLyrics(for track: UnifiedTrack, forceRefresh: Bool) {
@@ -325,8 +392,10 @@ final class UnifiedPlayerController: ObservableObject {
         let session = AVAudioSession.sharedInstance()
         do {
             if !audioSessionConfigured {
-                // Note: `.playback` natively supports AirPlay; passing `.allowAirPlay` throws OSStatus -50 on iOS!
+                // Bit-perfect high-sample-rate `.playback` session (AirPlay enabled natively; never pass `.allowAirPlay`!)
                 try session.setCategory(.playback, mode: .default, options: [])
+                try? session.setPreferredSampleRate(96000)
+                try? session.setPreferredIOBufferDuration(0.01)
                 audioSessionConfigured = true
             }
             try session.setActive(true)
@@ -398,27 +467,27 @@ final class UnifiedPlayerController: ObservableObject {
 
     private func bindEngineCallbacks() {
         neteaseEngine.onTimeUpdate = { [weak self] cur, dur in
-            guard let self, self.currentTrack?.platform == .netease else { return }
+            guard let self, self.activeAudioPlatform == .netease else { return }
             self.currentTime = cur
             if dur > 0 { self.duration = dur }
         }
         neteaseEngine.onTrackEnded = { [weak self] in
-            guard let self, self.currentTrack?.platform == .netease else { return }
+            guard let self, self.activeAudioPlatform == .netease else { return }
             self.nextTrack()
         }
 
         appleBridge.onTimeUpdate = { [weak self] cur, dur in
-            guard let self, self.currentTrack?.platform == .appleMusic else { return }
+            guard let self, self.activeAudioPlatform == .appleMusic else { return }
             self.currentTime = cur
             if dur > 0 { self.duration = dur }
         }
         appleBridge.onPlaybackStateChanged = { [weak self] playing in
-            guard let self, self.currentTrack?.platform == .appleMusic else { return }
+            guard let self, self.activeAudioPlatform == .appleMusic else { return }
             self.isPlaying = playing
             self.updateNowPlayingInfo()
         }
         appleBridge.onTrackEnded = { [weak self] in
-            guard let self, self.currentTrack?.platform == .appleMusic else { return }
+            guard let self, self.activeAudioPlatform == .appleMusic else { return }
             self.nextTrack()
         }
     }

@@ -32,10 +32,16 @@ public enum MusicPlatform: String, Codable, CaseIterable, Sendable, Identifiable
 
 /// Playback audio quality descriptor.
 public enum AudioQuality: String, Codable, Sendable, CaseIterable {
-    case standard = "标准"
-    case high = "极高"
-    case lossless = "无损"
+    case master = "母带"
+    case hiRes = "Hi-Res"
+    case lossless = "FLAC"
+    case high = "320k"
     case webAAC = "AAC"
+    case standard = "标准"
+
+    public var isLosslessOrHigher: Bool {
+        self == .master || self == .hiRes || self == .lossless
+    }
 }
 
 /// Platform-agnostic track model unifying Apple Music & NetEase Cloud Music.
