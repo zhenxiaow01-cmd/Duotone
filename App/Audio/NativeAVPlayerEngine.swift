@@ -316,14 +316,14 @@ final class NativeAVPlayerEngine {
                 }
             )
 
-            var tapOut: Unmanaged<MTAudioProcessingTap>?
+            var tapOut: MTAudioProcessingTap?
             let err = MTAudioProcessingTapCreate(
                 kCFAllocatorDefault,
                 &callbacks,
                 kMTAudioProcessingTapCreationFlag_PostEffects,
                 &tapOut
             )
-            guard err == noErr, let tap = tapOut?.takeRetainedValue() else {
+            guard err == noErr, let tap = tapOut else {
                 Unmanaged<AudioDSPProcessor>.fromOpaque(retainedPtr).release()
                 return
             }
