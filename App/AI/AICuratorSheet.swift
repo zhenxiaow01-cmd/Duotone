@@ -2,8 +2,22 @@ import DuotoneCore
 import SwiftUI
 import UIKit
 
-/// Interactive AI Music Director sheet that curates playlists into harmonious listening arcs,
-/// visualizes before/after energy curves, and applies or forks the sequence with one tap.
+private enum AIDirectorTab: String, CaseIterable, Identifiable {
+    case sequence = "AI 智能排歌"
+    case discover = "AI 懂你补歌"
+    var id: String { rawValue }
+}
+
+private struct ResolvedCompanionSuggestion: Identifiable {
+    let id: String
+    let recommendation: AICompanionRecommendation
+    let matchedTrack: UnifiedTrack?
+    var added: Bool = false
+}
+
+/// Interactive AI Music Director sheet:
+/// 1. Curates playlists into harmonious listening arcs with before/after energy curves & shareable 3x posters.
+/// 2. Discovers matching companion tracks via AI and resolves them across both Apple Music & NetEase Cloud Music.
 struct AICuratorSheet: View {
     let playlist: UnifiedPlaylist
     let tracks: [UnifiedTrack]
@@ -11,35 +25,51 @@ struct AICuratorSheet: View {
     var onApplied: ((UnifiedPlaylist) -> Void)?
 
     @Environment(\.dismiss) private var dismiss
+    @State private var activeTab: AIDirectorTab = .sequence
     @State private var selectedStyle: CurationStyle = .goldenArc
     @State private var customPrompt: String = ""
+
+    // Sequencing state
     @State private var isGenerating: Bool = false
     @State private var plan: CurationPlan?
     @State private var errorMessage: String?
+    @State private var posterImage: UIImage?
+    @State private var showPosterShare: Bool = false
+    @State private var isRenderingPoster: Bool = false
+
+    // Discovery ("AI 懂你补歌") state
+    @State private var isDiscovering: Bool = false
+    @State private var discoveryStatus: String = ""
+    @State private var suggestions: [ResolvedCompanionSuggestion] = []
+    @State private var discoveryError: String?
 
     var body: some View {
         NavigationStack {
             ZStack {
                 DuotoneDesign.obsidian.ignoresSafeArea()
                 ScrollView {
-                    VStack(spacing: 20) {
+                    VStack(spacing: 18) {
                         playlistOverviewCard
+                        directorModePicker
                         styleSelectorSection
                         customPromptField
 
-                        if let errorMessage {
-                            Text(errorMessage)
-                                .font(.system(size: 13))
-                                .foregroundStyle(.red.opacity(0.9))
-                                .padding(12)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-                        }
-
-                        generateButton
-
-                        if let plan {
-                            curationResultSection(plan: plan)
+                        if activeTab == .sequence {
+                            if let errorMessage {
+                                errorBox(errorMessage)
+                            }
+                            generateButton
+                            if let plan {
+                                curationResultSection(plan: plan)
+                            }
+                        } else {
+                            if let discoveryError {
+                                errorBox(discoveryError)
+                            }
+                            discoverButton
+                            if !suggestions.isEmpty {
+                                companionSuggestionsSection
+                            }
                         }
                     }
                     .padding(20)
@@ -50,11 +80,51 @@ struct AICuratorSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("关闭") { dismiss() }
-                        .foregroundStyle(.white.opacity(0.75))
+                        .foregroundStyle(DuotoneDesign.cyanAccent)
+                }
+            }
+            .sheet(isPresented: $showPosterShare) {
+                if let posterImage {
+                    ActivityShareSheet(items: [posterImage])
                 }
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    private var directorModePicker: some View {
+        HStack(spacing: 6) {
+            ForEach(AIDirectorTab.allCases) { tab in
+                let selected = activeTab == tab
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                        activeTab = tab
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: tab == .sequence ? "waveform.path.ecg" : "sparkle.magnifyingglass")
+                            .font(.system(size: 12, weight: .bold))
+                        Text(tab.rawValue)
+                            .font(.system(size: 13, weight: .bold))
+                    }
+                    .foregroundStyle(selected ? DuotoneDesign.obsidian : DuotoneDesign.muted)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(selected ? DuotoneDesign.cyanAccent : Color.white.opacity(0.06), in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func errorBox(_ message: String) -> some View {
+        Text(message)
+            .font(.system(size: 13))
+            .foregroundStyle(.red.opacity(0.92))
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
     }
 
     private var playlistOverviewCard: some View {
@@ -94,7 +164,7 @@ struct AICuratorSheet: View {
 
     private var styleSelectorSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("选择排歌氛围曲线")
+            Text(activeTab == .sequence ? "选择排歌氛围曲线" : "选择补歌目标氛围")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.75))
 
@@ -148,15 +218,21 @@ struct AICuratorSheet: View {
             Text("补充导演指令（可选）")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.7))
-            TextField("例如：前3首放温柔粤语老歌，中段切到 City Pop，最后用安静纯音乐收尾...", text: $customPrompt, axis: .vertical)
-                .lineLimit(2...4)
-                .font(.system(size: 14))
-                .padding(14)
-                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8)
-                )
+            TextField(
+                activeTab == .sequence
+                    ? "例如：前3首放温柔粤语老歌，中段切到 City Pop，最后用安静纯音乐收尾..."
+                    : "例如：帮我补几首 90 年代港风 R&B 或山下达郎风格的城市流行...",
+                text: $customPrompt,
+                axis: .vertical
+            )
+            .lineLimit(2...4)
+            .font(.system(size: 14))
+            .padding(14)
+            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8)
+            )
         }
     }
 
@@ -190,10 +266,134 @@ struct AICuratorSheet: View {
         .disabled(isGenerating || tracks.count < 2)
     }
 
+    private var discoverButton: some View {
+        Button {
+            runCompanionDiscovery()
+        } label: {
+            HStack(spacing: 10) {
+                if isDiscovering {
+                    ProgressView().tint(DuotoneDesign.obsidian)
+                    Text(discoveryStatus.isEmpty ? "AI 正在分析曲风并跨平台检索..." : discoveryStatus)
+                } else {
+                    Image(systemName: "sparkle.magnifyingglass")
+                    Text(suggestions.isEmpty ? "AI 懂你补歌（跨双平台匹配）" : "换一批 AI 补歌推荐")
+                }
+            }
+            .font(.system(size: 15, weight: .bold))
+            .foregroundStyle(DuotoneDesign.obsidian)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 15)
+            .background(
+                LinearGradient(
+                    colors: [DuotoneDesign.champagne, DuotoneDesign.cyanAccent],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                ),
+                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+            )
+            .shadow(color: DuotoneDesign.cyanAccent.opacity(0.28), radius: 14, y: 6)
+        }
+        .disabled(isDiscovering || tracks.isEmpty)
+    }
+
+    // MARK: - Companion Discovery Results
+
+    private var companionSuggestionsSection: some View {
+        let playableUnadded = suggestions.filter { $0.matchedTrack != nil && !$0.added }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("跨平台匹配结果（\(suggestions.compactMap(\.matchedTrack).count)/\(suggestions.count) 可播）")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(DuotoneDesign.ink)
+                Spacer()
+                if !playableUnadded.isEmpty {
+                    Button {
+                        addAllMatchedSuggestions()
+                    } label: {
+                        Text("全部加入歌单")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundStyle(DuotoneDesign.obsidian)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 5)
+                            .background(DuotoneDesign.cyanAccent, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            ForEach(suggestions.indices, id: \.self) { idx in
+                let item = suggestions[idx]
+                HStack(spacing: 10) {
+                    if let matched = item.matchedTrack {
+                        Button {
+                            UnifiedPlayerController.shared.play(track: matched)
+                        } label: {
+                            ZStack {
+                                Circle()
+                                    .fill(DuotoneDesign.cyanAccent.opacity(0.16))
+                                    .frame(width: 36, height: 36)
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundStyle(DuotoneDesign.cyanAccent)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Circle()
+                            .fill(Color.white.opacity(0.06))
+                            .frame(width: 36, height: 36)
+                            .overlay(
+                                Image(systemName: "music.note")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(DuotoneDesign.muted)
+                            )
+                    }
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(item.matchedTrack?.title ?? item.recommendation.title)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(DuotoneDesign.ink)
+                                .lineLimit(1)
+                            if let plat = item.matchedTrack?.platform {
+                                PlatformBadge(platform: plat, compact: true)
+                            }
+                        }
+                        Text("\(item.matchedTrack?.artist ?? item.recommendation.artist) · \(item.recommendation.reason)")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(DuotoneDesign.champagne.opacity(0.86))
+                            .lineLimit(2)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    if let matched = item.matchedTrack {
+                        Button {
+                            addSingleSuggestion(at: idx, track: matched)
+                        } label: {
+                            Image(systemName: item.added ? "checkmark.circle.fill" : "plus.circle.fill")
+                                .font(.system(size: 22))
+                                .foregroundStyle(item.added ? DuotoneDesign.muted : DuotoneDesign.cyanAccent)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(item.added)
+                    } else {
+                        Text("未搜到")
+                            .font(.system(size: 10))
+                            .foregroundStyle(DuotoneDesign.muted)
+                    }
+                }
+                .padding(12)
+                .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+        }
+    }
+
+    // MARK: - Curation Plan Results & Poster Export
+
     @ViewBuilder
     private func curationResultSection(plan: CurationPlan) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            // Editorial note
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text("AI 总监导语")
@@ -214,7 +414,6 @@ struct AICuratorSheet: View {
             .padding(16)
             .liquidGlassCard(cornerRadius: 18)
 
-            // Energy Arc Comparison Curve
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text("情绪能量曲线对比")
@@ -239,8 +438,8 @@ struct AICuratorSheet: View {
             .padding(16)
             .liquidGlassCard(cornerRadius: 18)
 
-            // Action Buttons
-            HStack(spacing: 12) {
+            // Action Buttons (Apply / Fork / Share Poster)
+            HStack(spacing: 10) {
                 if playlist.origin == .hybridLocal {
                     Button {
                         let updated = libraryVM.applyCurationPlan(
@@ -252,8 +451,8 @@ struct AICuratorSheet: View {
                         onApplied?(updated)
                         dismiss()
                     } label: {
-                        Text("应用到当前歌单")
-                            .font(.system(size: 14, weight: .bold))
+                        Text("应用到当前")
+                            .font(.system(size: 13.5, weight: .bold))
                             .foregroundStyle(DuotoneDesign.obsidian)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 13)
@@ -271,16 +470,39 @@ struct AICuratorSheet: View {
                     onApplied?(created)
                     dismiss()
                 } label: {
-                    Text("另存为新歌单")
-                        .font(.system(size: 14, weight: .bold))
+                    Text("另存新歌单")
+                        .font(.system(size: 13.5, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 13)
                         .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 14))
                 }
+
+                Button {
+                    exportPoster(plan: plan)
+                } label: {
+                    HStack(spacing: 5) {
+                        if isRenderingPoster {
+                            ProgressView().scaleEffect(0.75).tint(DuotoneDesign.champagne)
+                        } else {
+                            Image(systemName: "photo.artframe")
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        Text("分享海报")
+                            .font(.system(size: 13, weight: .bold))
+                    }
+                    .foregroundStyle(DuotoneDesign.champagne)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 13)
+                    .background(DuotoneDesign.champagne.opacity(0.14), in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .strokeBorder(DuotoneDesign.champagne.opacity(0.35), lineWidth: 0.8)
+                    )
+                }
+                .disabled(isRenderingPoster)
             }
 
-            // Track-by-track preview
             VStack(alignment: .leading, spacing: 8) {
                 Text("编排预览（共 \(plan.orderedTracks.count) 首）")
                     .font(.system(size: 13, weight: .semibold))
@@ -338,6 +560,8 @@ struct AICuratorSheet: View {
         }
     }
 
+    // MARK: - Actions
+
     private func runCuration() {
         errorMessage = nil
         isGenerating = true
@@ -364,6 +588,123 @@ struct AICuratorSheet: View {
             }
         }
     }
+
+    private func runCompanionDiscovery() {
+        discoveryError = nil
+        isDiscovering = true
+        discoveryStatus = "AI 正在分析曲风并推荐补歌..."
+        let apiKey = KeychainStore.shared.get(.aiApiKey) ?? ""
+        let config = libraryVM.aiConfig
+
+        Task {
+            do {
+                let recs = try await AICuratorService.shared.recommendCompanionTracks(
+                    basedOn: tracks,
+                    playlistName: playlist.name,
+                    style: selectedStyle,
+                    customInstruction: customPrompt,
+                    count: 8,
+                    config: config,
+                    apiKey: apiKey
+                )
+                self.discoveryStatus = "正在跨 Apple Music & 网易云检索 \(recs.count) 首曲目..."
+                var resolved: [ResolvedCompanionSuggestion] = []
+                let amSignedIn = await AppleMusicAPIClient.shared.isAuthenticated
+
+                for rec in recs {
+                    let query = "\(rec.title) \(rec.artist)"
+                    async let ncmTask: [UnifiedTrack] = {
+                        (try? await NetEaseClient.shared.searchTracks(query: query, limit: 3)) ?? []
+                    }()
+                    async let amTask: [UnifiedTrack] = {
+                        guard amSignedIn else { return [] }
+                        return (try? await AppleMusicAPIClient.shared.searchCatalog(query: query, limit: 3)) ?? []
+                    }()
+
+                    let (ncmHits, amHits) = await (ncmTask, amTask)
+                    let match = pickBestMatch(for: rec, candidates: ncmHits + amHits)
+                    resolved.append(ResolvedCompanionSuggestion(id: rec.id, recommendation: rec, matchedTrack: match))
+                }
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) {
+                    self.suggestions = resolved
+                    self.isDiscovering = false
+                    self.discoveryStatus = ""
+                }
+            } catch {
+                self.discoveryError = error.localizedDescription
+                self.isDiscovering = false
+                self.discoveryStatus = ""
+            }
+        }
+    }
+
+    private func pickBestMatch(for rec: AICompanionRecommendation, candidates: [UnifiedTrack]) -> UnifiedTrack? {
+        let targetT = LyricsParser.cleanTitleForMatching(rec.title).lowercased()
+        let targetA = rec.artist.lowercased()
+        return candidates.first { cand in
+            let ct = LyricsParser.cleanTitleForMatching(cand.title).lowercased()
+            let ca = cand.artist.lowercased()
+            return (ct.contains(targetT) || targetT.contains(ct)) && (ca.contains(targetA) || targetA.contains(ca))
+        } ?? candidates.first
+    }
+
+    private func ensureTargetHybridPlaylistId() -> String {
+        if playlist.origin == .hybridLocal {
+            return playlist.id
+        }
+        let existingName = "\(playlist.name) · AI 补歌版"
+        if let existing = libraryVM.hybridPlaylists.first(where: { $0.name == existingName }) {
+            return existing.id
+        }
+        let created = libraryVM.createHybridPlaylist(name: existingName, initialTracks: tracks)
+        return created.id
+    }
+
+    private func addSingleSuggestion(at index: Int, track: UnifiedTrack) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        let targetId = ensureTargetHybridPlaylistId()
+        libraryVM.addTrack(track, toHybridPlaylistId: targetId)
+        suggestions[index].added = true
+        UnifiedPlayerController.shared.showBanner("已加入「\(track.title)」")
+    }
+
+    private func addAllMatchedSuggestions() {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        let targetId = ensureTargetHybridPlaylistId()
+        var count = 0
+        for idx in suggestions.indices {
+            if let track = suggestions[idx].matchedTrack, !suggestions[idx].added {
+                libraryVM.addTrack(track, toHybridPlaylistId: targetId)
+                suggestions[idx].added = true
+                count += 1
+            }
+        }
+        if count > 0 {
+            UnifiedPlayerController.shared.showBanner("已批量加入 \(count) 首 AI 补歌到歌单")
+        }
+    }
+
+    private func exportPoster(plan: CurationPlan) {
+        isRenderingPoster = true
+        let coverURL = plan.orderedTracks.first?.artworkURL ?? playlist.coverURL
+        Task {
+            var coverImg: UIImage?
+            if let coverURL, let (data, _) = try? await URLSession.shared.data(from: coverURL) {
+                coverImg = UIImage(data: data)
+            }
+            let rendered = PlaylistPosterRenderer.render(
+                playlistName: playlist.name,
+                styleName: selectedStyle.rawValue,
+                plan: plan,
+                coverImage: coverImg
+            )
+            self.isRenderingPoster = false
+            if let rendered {
+                self.posterImage = rendered
+                self.showPosterShare = true
+            }
+        }
+    }
 }
 
 /// Custom dual-line smooth energy curve chart comparing original vs AI-curated flow.
@@ -374,7 +715,6 @@ struct EnergyArcChart: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                // Subtle horizontal reference grid
                 VStack {
                     Divider().overlay(Color.white.opacity(0.08))
                     Spacer()

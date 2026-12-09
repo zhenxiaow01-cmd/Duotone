@@ -10,6 +10,8 @@ struct SettingsView: View {
     @Binding var stageMode: VisualStageMode
     @Binding var shaderPreset: ShaderStagePreset
     @Binding var showLoginSheet: Bool
+    var onOpenEqualizer: () -> Void = {}
+    var onOpenDeskWidget: () -> Void = {}
 
     @State private var apiKeyInput: String = KeychainStore.shared.get(.aiApiKey) ?? ""
     @State private var selectedPreset: AIProviderPreset = .gemini
@@ -83,13 +85,14 @@ struct SettingsView: View {
                         testAIConnection()
                     } label: {
                         HStack {
-                            if isTestingAI { ProgressView().scaleEffect(0.8) }
+                            if isTestingAI { ProgressView().scaleEffect(0.8).tint(DuotoneDesign.cyanAccent) }
                             Text(isTestingAI ? "正在测试连接..." : "测试 AI 接口连通性")
+                                .foregroundStyle(DuotoneDesign.cyanAccent)
                             Spacer()
                             if let testStatus {
                                 Text(testStatus)
                                     .font(.caption)
-                                    .foregroundStyle(testStatus.contains("成功") ? .green : .orange)
+                                    .foregroundStyle(testStatus.contains("成功") ? DuotoneDesign.cyanAccent : .orange)
                                     .lineLimit(1)
                             }
                         }
@@ -110,9 +113,56 @@ struct SettingsView: View {
                             Text(preset.title).tag(preset)
                         }
                     }
+
+                    Button {
+                        dismiss()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                            onOpenDeskWidget()
+                        }
+                    } label: {
+                        HStack {
+                            Label("桌面黑胶时钟 & 实时歌词摆件", systemImage: "clock.badge.checkmark")
+                                .foregroundStyle(DuotoneDesign.ink)
+                            Spacer()
+                            Text("开启")
+                                .font(.caption.bold())
+                                .foregroundStyle(DuotoneDesign.champagne)
+                        }
+                    }
                 }
 
                 Section("Hi-Fi 无损音质与播放") {
+                    Button {
+                        dismiss()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                            onOpenEqualizer()
+                        }
+                    } label: {
+                        HStack {
+                            Label("发烧级 10 段参量 EQ & 声场", systemImage: "slider.vertical.3")
+                                .foregroundStyle(DuotoneDesign.ink)
+                            Spacer()
+                            Text(player.eqSettings.isEnabled ? player.eqSettings.preset.rawValue : "直通")
+                                .font(.caption.bold())
+                                .foregroundStyle(player.eqSettings.isEnabled ? DuotoneDesign.cyanAccent : .secondary)
+                        }
+                    }
+
+                    Toggle(isOn: Binding(
+                        get: { player.lockScreenLiveLyrics },
+                        set: { newVal in
+                            player.lockScreenLiveLyrics = newVal
+                            player.updateNowPlayingInfo()
+                        }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("锁屏 / 灵动岛实时歌词")
+                            Text("自动在锁屏、灵动岛与车载蓝牙同步显示当前句歌词与翻译")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .tint(DuotoneDesign.cyanAccent)
                     Picker("最高音质档位（自动向下兼容）", selection: $player.preferredNetEaseQuality) {
                         Text("超清母带 Master (24bit/192kHz)").tag("jymaster")
                         Text("Hi-Res 无损 (24bit/96kHz)").tag("hires")
@@ -153,10 +203,11 @@ struct SettingsView: View {
                 }
 
                 Section("关于双韵 Duotone") {
-                    LabeledContent("版本", value: "4.0.2 (DeepSeek/AI 排歌容错修复 × 居中舞台)")
+                    LabeledContent("版本", value: "5.0.0 (真FFT频谱 × 10段EQ × AI补歌海报 × 锁屏歌词)")
                     LabeledContent("免责声明", value: "个人学习自用，凭证仅存本机")
                 }
             }
+            .tint(DuotoneDesign.cyanAccent)
             .scrollContentBackground(.hidden)
             .background(DuotoneDesign.obsidian)
             .navigationTitle("设置")

@@ -44,6 +44,8 @@ final class UnifiedPlayerController: ObservableObject {
     @Published private(set) var lyrics: [LyricLine] = []
     @Published private(set) var isLoadingLyrics: Bool = false
     @Published private(set) var spectrum: AudioSpectrumFrame = .silence
+    @Published private(set) var isLiveFFTActive: Bool = false
+    @Published private(set) var eqSettings: AudiophileEQSettings = .default
     @Published var errorBanner: String?
     @Published private(set) var sleepRemainingSeconds: Int?
 
@@ -52,6 +54,7 @@ final class UnifiedPlayerController: ObservableObject {
     @AppStorage("crossfadeSeconds") var crossfadeSeconds: Double = 2.0
     @AppStorage("preferredNetEaseQuality") var preferredNetEaseQuality: String = "hires"
     @AppStorage("preferLosslessCrossSource") var preferLosslessCrossSource: Bool = true
+    @AppStorage("lockScreenLiveLyrics") var lockScreenLiveLyrics: Bool = true
 
     var onTrackPlayed: ((UnifiedTrack) -> Void)?
     var fallbackTracksProvider: (() -> [UnifiedTrack])?
@@ -69,13 +72,49 @@ final class UnifiedPlayerController: ObservableObject {
     private var isUsingNetEaseMirrorForAM = false
     private var hasRetriedStandardFallback = false
     private var playRequestToken = UUID()
+    private var cachedNowPlayingArtwork: MPMediaItemArtwork?
+    private var cachedNowPlayingArtworkTrackId: String?
+    private var lastNowPlayingLyricIndex: Int?
+
+    private static let eqStorageKey = "duotone.audiophile.eq.v1"
 
     private init() {
+        loadSavedEQSettings()
         configureAudioSession()
         configureInterruptionObserver()
         configureRemoteCommands()
         bindEngineCallbacks()
         startSpectrumPulseLoop()
+    }
+
+    // MARK: - 10-Band Audiophile Parametric EQ
+
+    func applyEQPreset(_ preset: AudiophileEQPreset) {
+        let updated = AudiophileEQSettings(
+            isEnabled: preset != .flat,
+            preset: preset,
+            bandGainsDB: preset.defaultGains,
+            spatialWidth: preset.defaultSpatialWidth
+        )
+        updateEQSettings(updated)
+    }
+
+    func updateEQSettings(_ settings: AudiophileEQSettings) {
+        eqSettings = settings
+        AudioDSPProcessor.shared.updateSettings(settings)
+        if let data = try? JSONEncoder().encode(settings) {
+            UserDefaults.standard.set(data, forKey: Self.eqStorageKey)
+        }
+    }
+
+    private func loadSavedEQSettings() {
+        if let data = UserDefaults.standard.data(forKey: Self.eqStorageKey),
+           let decoded = try? JSONDecoder().decode(AudiophileEQSettings.self, from: data) {
+            eqSettings = decoded
+        } else {
+            eqSettings = .default
+        }
+        AudioDSPProcessor.shared.updateSettings(eqSettings)
     }
 
     // MARK: - Queue & Playback Control
@@ -586,6 +625,7 @@ final class UnifiedPlayerController: ObservableObject {
                 self.duration = dur
                 self.updateNowPlayingInfo()
             }
+            self.syncLockScreenLiveLyricIfNeeded()
         }
         neteaseEngine.onTrackEnded = { [weak self] in
             guard let self, self.activeAudioPlatform == .netease else { return }
@@ -619,6 +659,7 @@ final class UnifiedPlayerController: ObservableObject {
                 self.duration = dur
                 self.updateNowPlayingInfo()
             }
+            self.syncLockScreenLiveLyricIfNeeded()
         }
         appleBridge.onPlaybackStateChanged = { [weak self] playing in
             guard let self, self.activeAudioPlatform == .appleMusic else { return }
@@ -670,67 +711,121 @@ final class UnifiedPlayerController: ObservableObject {
         }
     }
 
-    private func updateNowPlayingInfo() {
+    private func syncLockScreenLiveLyricIfNeeded() {
+        guard lockScreenLiveLyrics, isPlaying, !lyrics.isEmpty else { return }
+        let idx = LyricsParser.activeLineIndex(in: lyrics, at: currentTime)
+        guard idx != lastNowPlayingLyricIndex else { return }
+        lastNowPlayingLyricIndex = idx
+        updateNowPlayingInfo()
+    }
+
+    func updateNowPlayingInfo() {
         guard let track = currentTrack else {
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            lastNowPlayingLyricIndex = nil
             return
         }
+
+        var displayTitle = track.title
+        var displayArtist = track.artist
+        var displayAlbum = track.album
+
+        // Sideload-safe Lock Screen, Dynamic Island, CarPlay & Bluetooth real-time lyrics!
+        if lockScreenLiveLyrics,
+           isPlaying,
+           let idx = LyricsParser.activeLineIndex(in: lyrics, at: currentTime),
+           idx < lyrics.count {
+            let line = lyrics[idx]
+            if !line.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                displayTitle = "♪ \(line.text)"
+                if let trans = line.translation, !trans.isEmpty {
+                    displayArtist = "\(trans) · \(track.title)"
+                } else {
+                    displayArtist = "\(track.title) · \(track.artist)"
+                }
+                displayAlbum = track.artist
+            }
+        }
+
         var info: [String: Any] = [
-            MPMediaItemPropertyTitle: track.title,
-            MPMediaItemPropertyArtist: track.artist,
-            MPMediaItemPropertyAlbumTitle: track.album,
+            MPMediaItemPropertyTitle: displayTitle,
+            MPMediaItemPropertyArtist: displayArtist,
+            MPMediaItemPropertyAlbumTitle: displayAlbum,
             MPMediaItemPropertyPlaybackDuration: duration > 0 ? duration : track.duration,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: currentTime,
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0
         ]
+
+        if cachedNowPlayingArtworkTrackId == track.id, let cached = cachedNowPlayingArtwork {
+            info[MPMediaItemPropertyArtwork] = cached
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+            return
+        }
+
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
 
         if let artworkURL = track.artworkURL {
+            let trackId = track.id
             Task {
                 guard let (data, _) = try? await URLSession.shared.data(from: artworkURL),
                       let image = UIImage(data: data),
-                      self.currentTrack?.id == track.id else { return }
-                info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
-                MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+                      self.currentTrack?.id == trackId else { return }
+                let art = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+                self.cachedNowPlayingArtwork = art
+                self.cachedNowPlayingArtworkTrackId = trackId
+                var latest = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? info
+                latest[MPMediaItemPropertyArtwork] = art
+                MPNowPlayingInfoCenter.default().nowPlayingInfo = latest
             }
         }
     }
 
-    /// Drives live fluid motion for Metal shaders & dual-channel VU meters across both platforms.
+    /// Drives live fluid motion for Metal shaders & dual-channel VU meters:
+    /// Uses REAL-TIME vDSP FFT frames from `MTAudioProcessingTap` whenever active on native AVPlayer,
+    /// falling back smoothly to harmonic synthesis only on WebKit Apple Music Web AAC.
     private func startSpectrumPulseLoop() {
         spectrumTask = Task { [weak self] in
             var phase: Float = 0
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(50))
+                try? await Task.sleep(for: .milliseconds(38))
                 guard let self else { break }
                 if self.isPlaying {
-                    phase += 0.24
-                    let bass = max(0.08, min(1.0, 0.42 + 0.34 * sin(phase * 1.1) + 0.16 * cos(phase * 2.7)))
-                    let mid = max(0.08, min(1.0, 0.38 + 0.28 * sin(phase * 1.7 + 1.2) + 0.15 * sin(phase * 3.1)))
-                    let treble = max(0.05, min(1.0, 0.30 + 0.26 * cos(phase * 2.4 + 0.5)))
-                    let peakL = min(1.0, bass * 0.55 + mid * 0.45)
-                    let peakR = min(1.0, bass * 0.48 + mid * 0.38 + treble * 0.22)
-                    let bands = (0..<16).map { i -> Float in
-                        let fi = Float(i) / 15.0
-                        return max(0.05, min(1.0, 0.3 + 0.45 * abs(sin(phase * (1.0 + fi) + fi * 2.1))))
+                    if let realFrame = AudioDSPProcessor.shared.liveSpectrumIfFresh() {
+                        if !self.isLiveFFTActive { self.isLiveFFTActive = true }
+                        self.spectrum = realFrame
+                    } else {
+                        if self.isLiveFFTActive { self.isLiveFFTActive = false }
+                        phase += 0.22
+                        let bass = max(0.08, min(1.0, 0.42 + 0.34 * sin(phase * 1.1) + 0.16 * cos(phase * 2.7)))
+                        let mid = max(0.08, min(1.0, 0.38 + 0.28 * sin(phase * 1.7 + 1.2) + 0.15 * sin(phase * 3.1)))
+                        let treble = max(0.05, min(1.0, 0.30 + 0.26 * cos(phase * 2.4 + 0.5)))
+                        let peakL = min(1.0, bass * 0.55 + mid * 0.45)
+                        let peakR = min(1.0, bass * 0.48 + mid * 0.38 + treble * 0.22)
+                        let bands = (0..<16).map { i -> Float in
+                            let fi = Float(i) / 15.0
+                            return max(0.05, min(1.0, 0.3 + 0.45 * abs(sin(phase * (1.0 + fi) + fi * 2.1))))
+                        }
+                        self.spectrum = AudioSpectrumFrame(
+                            bass: bass,
+                            mid: mid,
+                            treble: treble,
+                            peakLeft: peakL,
+                            peakRight: peakR,
+                            bands: bands
+                        )
                     }
-                    self.spectrum = AudioSpectrumFrame(
-                        bass: bass,
-                        mid: mid,
-                        treble: treble,
-                        peakLeft: peakL,
-                        peakRight: peakR,
-                        bands: bands
-                    )
-                } else if self.spectrum.bass > 0.005 {
-                    self.spectrum = AudioSpectrumFrame(
-                        bass: self.spectrum.bass * 0.82,
-                        mid: self.spectrum.mid * 0.82,
-                        treble: self.spectrum.treble * 0.82,
-                        peakLeft: self.spectrum.peakLeft * 0.78,
-                        peakRight: self.spectrum.peakRight * 0.78,
-                        bands: self.spectrum.bands.map { $0 * 0.82 }
-                    )
+                } else {
+                    if self.isLiveFFTActive { self.isLiveFFTActive = false }
+                    if self.spectrum.bass > 0.005 || self.spectrum.mid > 0.005 {
+                        self.spectrum = AudioSpectrumFrame(
+                            bass: self.spectrum.bass * 0.80,
+                            mid: self.spectrum.mid * 0.80,
+                            treble: self.spectrum.treble * 0.80,
+                            peakLeft: self.spectrum.peakLeft * 0.76,
+                            peakRight: self.spectrum.peakRight * 0.76,
+                            bands: self.spectrum.bands.map { $0 * 0.80 }
+                        )
+                    }
                 }
             }
         }

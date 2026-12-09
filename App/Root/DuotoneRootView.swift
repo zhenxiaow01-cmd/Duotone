@@ -54,6 +54,9 @@ struct DuotoneRootView: View {
     @State private var showLoginSheet: Bool = false
     @State private var showSettingsSheet: Bool = false
     @State private var showVisualStudio: Bool = false
+    @State private var showEqualizerSheet: Bool = false
+    @State private var showDeskWidget: Bool = false
+    @State private var showHeartBurst: Bool = false
     @State private var trackForPlaylistSheet: UnifiedTrack?
     @State private var showQuickAICurator: Bool = false
 
@@ -290,7 +293,9 @@ struct DuotoneRootView: View {
                 libraryVM: libraryVM,
                 stageMode: stageMode,
                 shaderPreset: shaderPreset,
-                showLoginSheet: $showLoginSheet
+                showLoginSheet: $showLoginSheet,
+                onOpenEqualizer: { showEqualizerSheet = true },
+                onOpenDeskWidget: { showDeskWidget = true }
             )
         }
         .sheet(isPresented: $showVisualStudio) {
@@ -301,10 +306,20 @@ struct DuotoneRootView: View {
                 bloomIntensity: $bloomIntensity,
                 motionSpeed: $motionSpeed,
                 spatial3DLyrics: $spatial3DLyrics,
-                immersiveMode: $immersiveMode
+                immersiveMode: $immersiveMode,
+                onOpenEqualizer: { showEqualizerSheet = true },
+                onOpenDeskWidget: { showDeskWidget = true }
             )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showEqualizerSheet) {
+            AudioEqualizerSheet(player: player)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
+        .fullScreenCover(isPresented: $showDeskWidget) {
+            DuoDeskWidgetView(player: player, artwork: colorExtractor.artworkImage)
         }
         .sheet(item: $trackForPlaylistSheet) { track in
             AddToPlaylistSheet(track: track, libraryVM: libraryVM)
@@ -344,9 +359,47 @@ struct DuotoneRootView: View {
                 stageCenterpiece(size: stageGeo.size, lyricsTapAction: lyricsTapAction)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if showHeartBurst {
+                Image(systemName: "heart.fill")
+                    .font(.system(size: 64, weight: .bold))
+                    .foregroundStyle(DuotoneDesign.appleRose)
+                    .shadow(color: DuotoneDesign.appleRose.opacity(0.6), radius: 22)
+                    .transition(.scale.combined(with: .opacity))
+                    .allowsHitTesting(false)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
+        .simultaneousGesture(
+            TapGesture(count: 2)
+                .onEnded {
+                    guard let track = player.currentTrack else { return }
+                    let alreadyLiked = libraryVM.isFavorited(track)
+                    if !alreadyLiked {
+                        libraryVM.toggleFavorite(track)
+                    } else {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    }
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.65)) {
+                        showHeartBurst = true
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
+                        withAnimation(.easeOut(duration: 0.25)) {
+                            showHeartBurst = false
+                        }
+                    }
+                }
+        )
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.55)
+                .onEnded { _ in
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
+                        immersiveMode.toggle()
+                    }
+                }
+        )
     }
 
     private func singlePaneLayout(
@@ -524,7 +577,8 @@ struct DuotoneRootView: View {
                         .foregroundStyle(DuotoneDesign.ink)
                         .lineLimit(1)
                 }
-                .padding(.horizontal, 10)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 11)
                 .frame(height: 34)
                 .liquidGlassCapsule()
             }

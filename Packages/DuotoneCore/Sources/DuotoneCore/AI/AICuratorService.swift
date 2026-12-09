@@ -354,6 +354,114 @@ public actor AICuratorService {
         return plan
     }
 
+    /// Asks the configured LLM for companion songs matching the playlist's vibe that are NOT yet in the playlist.
+    public func recommendCompanionTracks(
+        basedOn tracks: [UnifiedTrack],
+        playlistName: String,
+        style: CurationStyle,
+        customInstruction: String = "",
+        count: Int = 8,
+        config: AIConfiguration,
+        apiKey: String
+    ) async throws -> [AICompanionRecommendation] {
+        let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedKey.isEmpty else { throw AICuratorError.missingAPIKey }
+        guard !tracks.isEmpty else { throw AICuratorError.emptyPlaylist }
+        guard let endpoint = URL(string: config.baseURL) else { throw AICuratorError.invalidEndpoint }
+
+        let sample = Array(tracks.prefix(40))
+        let existingList = sample.map { "\($0.title) - \($0.artist)" }.joined(separator: "\n")
+
+        let systemPrompt = """
+        You are a master music curator with deep knowledge of Mandopop, Cantopop, J-Pop, Western Pop, R&B, Indie, Electronic, and Jazz.
+        Based on the user's existing playlist, recommend \(count) real, well-known or hidden-gem companion songs that are NOT already in the list and fit its mood, production texture, and aesthetic.
+        Output ONLY a single raw JSON object (no markdown, no explanation):
+        {"recommendations":[{"title":"Song Name","artist":"Artist Name","mood":"微醺","reason":"<=20字中文推荐理由"}]}
+        """
+
+        let userPrompt = """
+        歌单名称：\(playlistName)
+        期望氛围：\(style.rawValue)（\(style.subtitle)）
+        \(customInstruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : "补充要求：\(customInstruction)")
+
+        已有曲目（请勿重复推荐以下歌曲）：
+        \(existingList)
+
+        请返回包含 \(count) 首高契合度补歌建议的严格 JSON 对象。
+        """
+
+        var requestBody: [String: Any] = [
+            "model": config.model,
+            "temperature": min(0.85, max(0.5, config.temperature + 0.2)),
+            "max_tokens": 2048,
+            "messages": [
+                ["role": "system", "content": systemPrompt],
+                ["role": "user", "content": userPrompt]
+            ]
+        ]
+
+        let modelLower = config.model.lowercased()
+        let isReasoningModel = modelLower.contains("reasoner") || modelLower.hasPrefix("o1") || modelLower.hasPrefix("o3")
+        if !isReasoningModel {
+            requestBody["response_format"] = ["type": "json_object"]
+        }
+
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 75
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(trimmedKey)", forHTTPHeaderField: "Authorization")
+        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
+
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw AICuratorError.networkFailure("无效 HTTP 响应")
+        }
+        guard (200...299).contains(http.statusCode) else {
+            let body = String(data: data, encoding: .utf8) ?? ""
+            throw AICuratorError.networkFailure("HTTP \(http.statusCode): \(body.prefix(240))")
+        }
+
+        let content = try extractAssistantContent(from: data)
+        let cleaned = CurationValidator.extractJSONObject(from: content)
+        guard let jsonData = cleaned.data(using: .utf8),
+              let parsed = try? JSONSerialization.jsonObject(with: jsonData, options: [.fragmentsAllowed]) else {
+            throw AICuratorError.malformedAIResponse("补歌建议 JSON 解析失败")
+        }
+
+        var rawArr: [[String: Any]] = []
+        if let dict = parsed as? [String: Any] {
+            for key in ["recommendations", "songs", "tracks", "items", "list"] {
+                if let arr = dict[key] as? [[String: Any]], !arr.isEmpty {
+                    rawArr = arr
+                    break
+                }
+            }
+        } else if let arr = parsed as? [[String: Any]] {
+            rawArr = arr
+        }
+
+        let existingTitles = Set(tracks.map { LyricsParser.cleanTitleForMatching($0.title).lowercased() })
+        var seen = Set<String>()
+        var results: [AICompanionRecommendation] = []
+        for item in rawArr {
+            let title = ((item["title"] as? String) ?? (item["name"] as? String) ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let artist = ((item["artist"] as? String) ?? (item["singer"] as? String) ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty, !artist.isEmpty else { continue }
+            let cleanKey = LyricsParser.cleanTitleForMatching(title).lowercased()
+            guard !existingTitles.contains(cleanKey), seen.insert(cleanKey).inserted else { continue }
+            let mood = (item["mood"] as? String) ?? "推荐"
+            let reason = (item["reason"] as? String) ?? (item["note"] as? String) ?? "契合当前歌单氛围"
+            results.append(AICompanionRecommendation(title: title, artist: artist, mood: mood, reason: reason))
+        }
+        guard !results.isEmpty else {
+            throw AICuratorError.malformedAIResponse("未解析到有效补歌建议")
+        }
+        return results
+    }
+
     public func testConnection(config: AIConfiguration, apiKey: String) async throws -> String {
         let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedKey.isEmpty else { throw AICuratorError.missingAPIKey }

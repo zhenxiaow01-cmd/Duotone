@@ -11,6 +11,8 @@ struct VisualStudioSheet: View {
     @Binding var motionSpeed: Double
     @Binding var spatial3DLyrics: Bool
     @Binding var immersiveMode: Bool
+    var onOpenEqualizer: () -> Void = {}
+    var onOpenDeskWidget: () -> Void = {}
 
     @Environment(\.dismiss) private var dismiss
 
@@ -146,6 +148,60 @@ struct VisualStudioSheet: View {
                     }
                     .padding(16)
                     .liquidGlassCard(cornerRadius: 18)
+                    // 5. Audiophile 10-Band EQ & Duo Desk Clock Widget Shortcuts
+                    HStack(spacing: 10) {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            dismiss()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                                onOpenEqualizer()
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "slider.vertical.3")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(DuotoneDesign.cyanAccent)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("10 段参量 EQ")
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundStyle(DuotoneDesign.ink)
+                                    Text("实时 FFT · 声场调音")
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(DuotoneDesign.muted)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(13)
+                            .liquidGlassCard(cornerRadius: 16)
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            dismiss()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                                onOpenDeskWidget()
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "clock.badge.checkmark")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(DuotoneDesign.champagne)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("黑胶时钟摆件")
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundStyle(DuotoneDesign.ink)
+                                    Text("Duo 桌面实时歌词")
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(DuotoneDesign.muted)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(13)
+                            .liquidGlassCard(cornerRadius: 16)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
                 .padding(20)
             }

@@ -1,6 +1,8 @@
 import AVFoundation
+import CoreAudio
 import DuotoneCore
 import Foundation
+import MediaToolbox
 
 /// Native AVPlayer engine for NetEase Cloud Music streams with equal-power crossfade,
 /// real-extension disk caching (so AVPlayer always recognizes FLAC/MP3/M4A), CDN headers,
@@ -118,6 +120,7 @@ final class NativeAVPlayerEngine {
         }
 
         attachObservers(to: primaryPlayer, item: item, token: token)
+        attachRealtimeDSPAndFFT(to: item, token: token)
         startStartupWatchdog(for: item, token: token)
     }
 
@@ -250,6 +253,89 @@ final class NativeAVPlayerEngine {
         }
 
         onError?(reason)
+    }
+
+    // MARK: - Real-Time MTAudioProcessingTap (Live vDSP FFT + 10-Band Parametric EQ)
+
+    private func attachRealtimeDSPAndFFT(to item: AVPlayerItem, token: UUID) {
+        AudioDSPProcessor.shared.resetState()
+        Task { [weak self, weak item] in
+            guard let item,
+                  let tracks = try? await item.asset.loadTracks(withMediaType: .audio),
+                  let audioTrack = tracks.first else {
+                return
+            }
+            guard let self, self.activeSessionToken == token else { return }
+
+            let retainedPtr = Unmanaged.passRetained(AudioDSPProcessor.shared).toOpaque()
+            var callbacks = MTAudioProcessingTapCallbacks(
+                version: kMTAudioProcessingTapCallbacksVersion_0,
+                clientInfo: retainedPtr,
+                init: { tap, clientInfo, tapStorageOut in
+                    tapStorageOut.pointee = clientInfo
+                },
+                finalize: { tap in
+                    let storage = MTAudioProcessingTapGetStorage(tap)
+                    Unmanaged<AudioDSPProcessor>.fromOpaque(storage).release()
+                },
+                prepare: { tap, _, processingFormat in
+                    let storage = MTAudioProcessingTapGetStorage(tap)
+                    let dsp = Unmanaged<AudioDSPProcessor>.fromOpaque(storage).takeUnretainedValue()
+                    dsp.configure(sampleRate: processingFormat.pointee.mSampleRate)
+                },
+                unprepare: { _ in },
+                process: { tap, numberFrames, _, bufferListInOut, numberFramesOut, flagsOut in
+                    let status = MTAudioProcessingTapGetSourceAudio(
+                        tap,
+                        numberFrames,
+                        bufferListInOut,
+                        flagsOut,
+                        nil,
+                        numberFramesOut
+                    )
+                    guard status == noErr else { return }
+                    let frames = Int(numberFramesOut.pointee)
+                    guard frames > 0 else { return }
+
+                    let storage = MTAudioProcessingTapGetStorage(tap)
+                    let dsp = Unmanaged<AudioDSPProcessor>.fromOpaque(storage).takeUnretainedValue()
+                    let abl = UnsafeMutableAudioBufferListPointer(bufferListInOut)
+                    guard !abl.isEmpty, let leftRaw = abl[0].mData else { return }
+
+                    let requiredBytes = frames * MemoryLayout<Float>.size
+                    if abl.count >= 2, let rightRaw = abl[1].mData,
+                       Int(abl[0].mDataByteSize) >= requiredBytes,
+                       Int(abl[1].mDataByteSize) >= requiredBytes {
+                        let leftPtr = leftRaw.assumingMemoryBound(to: Float.self)
+                        let rightPtr = rightRaw.assumingMemoryBound(to: Float.self)
+                        dsp.processStereoInPlace(left: leftPtr, right: rightPtr, frameCount: frames)
+                    } else if abl[0].mNumberChannels == 1, Int(abl[0].mDataByteSize) >= requiredBytes {
+                        let leftPtr = leftRaw.assumingMemoryBound(to: Float.self)
+                        dsp.processStereoInPlace(left: leftPtr, right: nil, frameCount: frames)
+                    }
+                }
+            )
+
+            var tapOut: Unmanaged<MTAudioProcessingTap>?
+            let err = MTAudioProcessingTapCreate(
+                kCFAllocatorDefault,
+                &callbacks,
+                kMTAudioProcessingTapCreationFlag_PostEffects,
+                &tapOut
+            )
+            guard err == noErr, let tap = tapOut?.takeRetainedValue() else {
+                Unmanaged<AudioDSPProcessor>.fromOpaque(retainedPtr).release()
+                return
+            }
+
+            let params = AVMutableAudioMixInputParameters(track: audioTrack)
+            params.audioTapProcessor = tap
+            let mix = AVMutableAudioMix()
+            mix.inputParameters = [params]
+            if self.activeSessionToken == token {
+                item.audioMix = mix
+            }
+        }
     }
 
     private func detachObservers() {

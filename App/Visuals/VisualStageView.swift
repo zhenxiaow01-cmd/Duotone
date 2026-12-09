@@ -58,6 +58,20 @@ struct VisualStageCenterpiece: View {
                     onSeek: onSeek,
                     onRetry: onRetryLyrics
                 )
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 56)
+                        .onEnded { value in
+                            if abs(value.translation.width) > abs(value.translation.height) * 1.4 {
+                                if value.translation.width < -56 {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    onSkipNext()
+                                } else if value.translation.width > 56 {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    onSkipPrevious()
+                                }
+                            }
+                        }
+                )
                 .transition(.opacity)
 
             case .vinylAtelier:
@@ -79,6 +93,21 @@ struct VisualStageCenterpiece: View {
                         floatingMineRadioLyric
                     }
                 }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 48)
+                        .onEnded { value in
+                            if abs(value.translation.width) > abs(value.translation.height) * 1.3 {
+                                if value.translation.width < -48 {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    onSkipNext()
+                                } else if value.translation.width > 48 {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    onSkipPrevious()
+                                }
+                            }
+                        }
+                )
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
         }

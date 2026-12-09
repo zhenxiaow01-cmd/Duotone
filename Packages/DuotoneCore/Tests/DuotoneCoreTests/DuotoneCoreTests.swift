@@ -161,4 +161,41 @@ final class DuotoneCoreTests: XCTestCase {
         XCTAssertFalse(payload?.params.isEmpty ?? true)
         XCTAssertEqual(payload?.encSecKey.count, 256)
     }
+
+    // MARK: - 5. Real-Time Audio DSP & vDSP FFT Tests
+
+    func testAudioDSPDetectsLowFrequencyBassAndAppliesEQSafely() {
+        let dsp = AudioDSPProcessor()
+        dsp.configure(sampleRate: 44100.0)
+        dsp.updateSettings(AudiophileEQSettings(
+            isEnabled: true,
+            preset: .lateNightSub,
+            bandGainsDB: AudiophileEQPreset.lateNightSub.defaultGains,
+            spatialWidth: 1.15
+        ))
+
+        let count = 1024
+        var left = [Float](repeating: 0, count: count)
+        var right = [Float](repeating: 0, count: count)
+        // Generate a clean 90 Hz bass sine wave
+        for i in 0..<count {
+            let v = sinf(2.0 * Float.pi * 90.0 * Float(i) / 44100.0) * 0.5
+            left[i] = v
+            right[i] = v
+        }
+
+        left.withUnsafeMutableBufferPointer { lBuf in
+            right.withUnsafeMutableBufferPointer { rBuf in
+                dsp.processStereoInPlace(left: lBuf.baseAddress!, right: rBuf.baseAddress!, frameCount: count)
+            }
+        }
+
+        let frame = dsp.liveSpectrumIfFresh()
+        XCTAssertNotNil(frame)
+        XCTAssertGreaterThan(frame?.bass ?? 0, 0.25)
+        XCTAssertGreaterThan(frame?.bass ?? 0, frame?.treble ?? 1.0)
+        XCTAssertEqual(frame?.bands.count, 16)
+        // Verify limiter kept output strictly finite and bounded
+        XCTAssertTrue(left.allSatisfy { $0.isFinite && abs($0) <= 1.05 })
+    }
 }

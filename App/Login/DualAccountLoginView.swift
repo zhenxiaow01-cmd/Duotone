@@ -70,7 +70,7 @@ struct DualAccountLoginView: View {
                 .font(.system(size: 30))
                 .foregroundStyle(
                     LinearGradient(
-                        colors: [DuotoneDesign.appleRose, DuotoneDesign.champagne],
+                        colors: [DuotoneDesign.cyanAccent, DuotoneDesign.champagne],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
@@ -115,11 +115,11 @@ struct DualAccountLoginView: View {
                     showAppleWebSheet = true
                 } label: {
                     Label(appleBridge.isSignedIn ? "管理网页会话" : "登录 Apple Music", systemImage: "person.badge.key.fill")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(DuotoneDesign.obsidian)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
-                        .background(DuotoneDesign.appleRose.gradient, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .background(DuotoneDesign.cyanAccent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
 
                 if appleBridge.isSignedIn {
@@ -137,7 +137,7 @@ struct DualAccountLoginView: View {
             }
         }
         .padding(18)
-        .liquidGlassCard(cornerRadius: 22, tint: DuotoneDesign.appleRose)
+        .liquidGlassCard(cornerRadius: 22, tint: DuotoneDesign.cyanAccent)
     }
 
     // MARK: - NetEase Cloud Music Card

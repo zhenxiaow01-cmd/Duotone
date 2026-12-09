@@ -29,7 +29,7 @@ struct UnifiedLibraryView: View {
                             HStack(spacing: 12) {
                                 Image(systemName: "person.2.circle.fill")
                                     .font(.system(size: 26))
-                                    .foregroundStyle(DuotoneDesign.appleRose)
+                                    .foregroundStyle(DuotoneDesign.cyanAccent)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("连接 Apple Music 与网易云账号")
                                         .font(.system(size: 14, weight: .bold))
@@ -43,7 +43,7 @@ struct UnifiedLibraryView: View {
                                     .foregroundStyle(.white.opacity(0.4))
                             }
                             .padding(14)
-                            .liquidGlassCard(cornerRadius: 18, tint: DuotoneDesign.appleRose)
+                            .liquidGlassCard(cornerRadius: 18, tint: DuotoneDesign.cyanAccent)
                         }
                         .buttonStyle(.plain)
                     }

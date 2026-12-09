@@ -113,6 +113,17 @@ struct KineticLyricsView: View {
                             endPoint: .bottom
                         )
                     )
+                    .onAppear {
+                        if let idx = activeIndex {
+                            // Instant center snap on frame 1 so switching into Lyrics Stage never shows a blank gap
+                            proxy.scrollTo(idx, anchor: .center)
+                        }
+                    }
+                    .onChange(of: lines.count) { _, _ in
+                        if let idx = activeIndex {
+                            proxy.scrollTo(idx, anchor: .center)
+                        }
+                    }
                     .onChange(of: activeIndex) { _, newIdx in
                         guard let newIdx else { return }
                         withAnimation(.spring(response: 0.55, dampingFraction: 0.84)) {

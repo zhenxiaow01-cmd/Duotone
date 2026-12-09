@@ -82,6 +82,16 @@ final class LibraryViewModel: ObservableObject {
 
             if let playlists = await playlistsTask {
                 self.neteasePlaylists = playlists
+                // Automatically hydrate NetEase "喜欢的音乐" (primary liked playlist) into unified `双韵红心收藏`
+                if let likedPlaylist = playlists.first(where: { $0.name.contains("喜欢") }) ?? playlists.first,
+                   let rid = likedPlaylist.remoteId {
+                    Task { [weak self] in
+                        guard let self,
+                              let ncmLiked = try? await NetEaseClient.shared.fetchPlaylistTracks(playlistId: rid),
+                              !ncmLiked.isEmpty else { return }
+                        self.mergeRemoteFavorites(ncmLiked)
+                    }
+                }
             }
             if let daily = await dailyTask, !daily.isEmpty {
                 mergeRecommendations(daily)
@@ -333,6 +343,20 @@ final class LibraryViewModel: ObservableObject {
     }
 
     // MARK: - Helpers
+
+    private func mergeRemoteFavorites(_ incoming: [UnifiedTrack]) {
+        var seen = Set(favoriteTracks.map(\.id))
+        var appended = false
+        for var track in incoming where seen.insert(track.id).inserted {
+            track.isFavorited = true
+            favoriteTracks.append(track)
+            favoriteIdSet.insert(track.id)
+            appended = true
+        }
+        if appended {
+            persistLocal()
+        }
+    }
 
     private func mergeRecommendations(_ incoming: [UnifiedTrack]) {
         let existing = dailyRecommendations
