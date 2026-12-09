@@ -13,6 +13,7 @@ final class LibraryViewModel: ObservableObject {
     @Published var appleMusicPlaylists: [UnifiedPlaylist] = []
     @Published var neteasePlaylists: [UnifiedPlaylist] = []
     @Published var favoriteTracks: [UnifiedTrack] = []
+    @Published var recentTracks: [UnifiedTrack] = []
     @Published var dailyRecommendations: [UnifiedTrack] = []
     @Published var aiConfig: AIConfiguration = .default
     @Published var isSyncing: Bool = false
@@ -24,10 +25,18 @@ final class LibraryViewModel: ObservableObject {
         let snapshot = await LocalLibraryRepository.shared.load()
         self.hybridPlaylists = snapshot.hybridPlaylists
         self.favoriteTracks = snapshot.favoriteTracks
+        self.recentTracks = snapshot.recentTracks
         self.favoriteIdSet = Set(snapshot.favoriteTracks.map(\.id))
         self.aiConfig = snapshot.aiConfig
         self.neteaseProfile = KeychainStore.shared.getCodable(AccountProfile.self, for: .neteaseProfile)
         self.appleMusicConnected = await AppleMusicAPIClient.shared.isAuthenticated
+
+        UnifiedPlayerController.shared.onTrackPlayed = { [weak self] track in
+            self?.recordRecentPlay(track)
+        }
+        if let lastPlayed = snapshot.recentTracks.first {
+            UnifiedPlayerController.shared.restoreLastTrackIfIdle(lastPlayed)
+        }
 
         // Provide an inviting starter hybrid playlist if user opens Duotone for the very first time
         if self.hybridPlaylists.isEmpty {
@@ -316,11 +325,20 @@ final class LibraryViewModel: ObservableObject {
         return result
     }
 
+    func recordRecentPlay(_ track: UnifiedTrack) {
+        recentTracks.removeAll { $0.id == track.id }
+        recentTracks.insert(track, at: 0)
+        if recentTracks.count > 50 {
+            recentTracks = Array(recentTracks.prefix(50))
+        }
+        persistLocal()
+    }
+
     private func persistLocal() {
         let snap = LocalLibraryRepository.Snapshot(
             hybridPlaylists: hybridPlaylists,
             favoriteTracks: favoriteTracks,
-            recentTracks: [],
+            recentTracks: recentTracks,
             aiConfig: aiConfig
         )
         Task {

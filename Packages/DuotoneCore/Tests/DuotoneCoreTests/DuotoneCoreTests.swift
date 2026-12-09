@@ -35,6 +35,24 @@ final class DuotoneCoreTests: XCTestCase {
         XCTAssertEqual(lines[2].startTime, 65.0, accuracy: 0.01)
     }
 
+    func testParseAppleMusicTTMLSyllableLyricsAndTitleClean() {
+        let ttml = """
+        <tt><body><div>
+          <p begin="00:15.200" end="00:19.500">
+            <span begin="00:15.200" end="00:16.400">Saigo </span>
+            <span begin="00:16.400" end="00:19.500">no kiss</span>
+            <span x-role="translation">最后的吻</span>
+          </p>
+        </div></body></tt>
+        """
+        let lines = LyricsParser.parseTTML(ttml)
+        XCTAssertEqual(lines.count, 1)
+        XCTAssertEqual(lines[0].startTime, 15.2, accuracy: 0.01)
+        XCTAssertEqual(lines[0].words.count, 2)
+        XCTAssertEqual(lines[0].translation, "最后的吻")
+        XCTAssertEqual(LyricsParser.cleanTitleForMatching("First Love (Remastered 2022)"), "First Love")
+    }
+
     // MARK: - 2. AI Curation Validator Tests
 
     func testCurationValidatorPreservesAllTracksAndStripsFences() throws {

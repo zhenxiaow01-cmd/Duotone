@@ -6,6 +6,9 @@ struct DuotoneApp: App {
         WindowGroup {
             DuotoneRootView()
                 .preferredColorScheme(.dark)
+                .statusBarHidden()
+                .persistentSystemOverlays(.hidden)
+                .defersSystemGestures(on: .bottom)
         }
     }
 }

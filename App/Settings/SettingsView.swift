@@ -113,6 +113,12 @@ struct SettingsView: View {
                 }
 
                 Section("播放与音频缓存") {
+                    Picker("网易云优先音质", selection: $player.preferredNetEaseQuality) {
+                        Text("无损 FLAC（VIP）").tag("lossless")
+                        Text("极高音质").tag("exhigh")
+                        Text("标准音质").tag("standard")
+                    }
+
                     Picker("网易云切歌淡入淡出", selection: $player.crossfadeSeconds) {
                         Text("关闭").tag(0.0)
                         Text("2 秒平滑").tag(2.0)
@@ -136,7 +142,7 @@ struct SettingsView: View {
                 }
 
                 Section("关于双韵 Duotone") {
-                    LabeledContent("版本", value: "1.0.1 (iOS 27.2 / iPhone Duo)")
+                    LabeledContent("版本", value: "2.0.0 (iOS 27.2 / iPhone Duo)")
                     LabeledContent("免责声明", value: "个人学习自用，凭证仅存本机")
                 }
             }

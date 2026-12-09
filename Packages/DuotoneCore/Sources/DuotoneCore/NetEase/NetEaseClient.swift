@@ -223,23 +223,29 @@ public actor NetEaseClient {
     // MARK: - Playback URL & Verbatim Lyrics
 
     public func fetchStreamURL(songId: String, level: String = "exhigh") async throws -> (url: URL, quality: AudioQuality) {
-        let payload: [String: Any] = [
-            "ids": "[\(songId)]",
-            "level": level,
-            "encodeType": "aac"
-        ]
-        let json = try await postWeapi(path: "/weapi/song/enhance/player/url/v1", body: payload)
-        guard let list = json["data"] as? [[String: Any]],
-              let first = list.first,
-              let urlStr = first["url"] as? String,
-              let url = Self.httpsURL(urlStr) else {
-            throw NetEaseError.streamUnavailable
+        let fallbackLevels = [level, "exhigh", "higher", "standard"].reduce(into: [String]()) { acc, item in
+            if !acc.contains(item) { acc.append(item) }
         }
-        let levelStr = (first["level"] as? String ?? "").lowercased()
-        let quality: AudioQuality = levelStr.contains("lossless") || levelStr.contains("hires")
-            ? .lossless
-            : (levelStr.contains("exhigh") ? .high : .standard)
-        return (url, quality)
+        for attempt in fallbackLevels {
+            let payload: [String: Any] = [
+                "ids": "[\(songId)]",
+                "level": attempt,
+                "encodeType": "aac"
+            ]
+            if let json = try? await postWeapi(path: "/weapi/song/enhance/player/url/v1", body: payload),
+               let list = json["data"] as? [[String: Any]],
+               let first = list.first,
+               let urlStr = first["url"] as? String,
+               !urlStr.isEmpty,
+               let url = Self.httpsURL(urlStr) {
+                let levelStr = (first["level"] as? String ?? attempt).lowercased()
+                let quality: AudioQuality = levelStr.contains("lossless") || levelStr.contains("hires")
+                    ? .lossless
+                    : (levelStr.contains("exhigh") ? .high : .standard)
+                return (url, quality)
+            }
+        }
+        throw NetEaseError.streamUnavailable
     }
 
     public func fetchLyrics(songId: String) async throws -> [LyricLine] {

@@ -8,6 +8,7 @@ public enum ShaderStagePreset: Int, CaseIterable, Identifiable, Codable, Sendabl
     case auraMesh = 0
     case inkRipple = 1
     case stardustPulse = 2
+    case harmonicWave = 3
 
     public var id: Int { rawValue }
 
@@ -16,6 +17,7 @@ public enum ShaderStagePreset: Int, CaseIterable, Identifiable, Codable, Sendabl
         case .auraMesh: return "极光流沙"
         case .inkRipple: return "水墨涟漪"
         case .stardustPulse: return "星尘微光"
+        case .harmonicWave: return "声波丝带"
         }
     }
 }
@@ -89,7 +91,7 @@ public struct MetalStageView: UIViewRepresentable {
         let mtkView = MTKView()
         mtkView.device = MTLCreateSystemDefaultDevice()
         mtkView.colorPixelFormat = .bgra8Unorm
-        mtkView.preferredFramesPerSecond = 60
+        mtkView.preferredFramesPerSecond = 120
         mtkView.isPaused = isPaused
         mtkView.enableSetNeedsDisplay = false
         mtkView.framebufferOnly = true

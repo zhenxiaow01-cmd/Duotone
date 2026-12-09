@@ -306,6 +306,18 @@ final class AppleMusicWebBridge: NSObject, ObservableObject, AppleMusicEnginePro
           clearInterval(initTimer);
         }
       }, 1500);
+
+      // Sub-second playback clock heartbeat so Apple Music synced lyrics track accurately
+      setInterval(function() {
+        const mk = getMK();
+        if (mk && (mk.isPlaying === true || mk.playbackState === 2)) {
+          post({
+            event: 'time',
+            currentTime: mk.currentPlaybackTime || 0,
+            duration: mk.currentPlaybackDuration || 0
+          });
+        }
+      }, 400);
     })();
     """
 }

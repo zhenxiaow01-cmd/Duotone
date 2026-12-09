@@ -40,21 +40,30 @@ final class UnifiedPlayerController: ObservableObject {
     @Published private(set) var currentTime: TimeInterval = 0
     @Published private(set) var duration: TimeInterval = 0
     @Published private(set) var lyrics: [LyricLine] = []
+    @Published private(set) var isLoadingLyrics: Bool = false
     @Published private(set) var spectrum: AudioSpectrumFrame = .silence
     @Published var errorBanner: String?
+    @Published private(set) var sleepRemainingSeconds: Int?
 
     @Published var shuffleEnabled: Bool = false
     @Published var repeatMode: RepeatMode = .all
     @AppStorage("crossfadeSeconds") var crossfadeSeconds: Double = 2.0
+    @AppStorage("preferredNetEaseQuality") var preferredNetEaseQuality: String = "exhigh"
+
+    var onTrackPlayed: ((UnifiedTrack) -> Void)?
 
     let appleBridge = AppleMusicWebBridge.shared
     let neteaseEngine = NativeAVPlayerEngine()
 
     private var spectrumTask: Task<Void, Never>?
     private var lyricTask: Task<Void, Never>?
+    private var sleepTask: Task<Void, Never>?
+    private var bannerDismissTask: Task<Void, Never>?
+    private var audioSessionConfigured = false
 
     private init() {
         configureAudioSession()
+        configureInterruptionObserver()
         configureRemoteCommands()
         bindEngineCallbacks()
         startSpectrumPulseLoop()
@@ -172,6 +181,87 @@ final class UnifiedPlayerController: ObservableObject {
         }
     }
 
+    func setSleepTimer(minutes: Int?) {
+        sleepTask?.cancel()
+        sleepTask = nil
+        guard let minutes, minutes > 0 else {
+            sleepRemainingSeconds = nil
+            return
+        }
+        sleepRemainingSeconds = minutes * 60
+        sleepTask = Task { [weak self] in
+            while let remaining = self?.sleepRemainingSeconds, remaining > 0, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, !Task.isCancelled else { return }
+                let next = (self.sleepRemainingSeconds ?? 1) - 1
+                self.sleepRemainingSeconds = next
+                if next <= 0 {
+                    self.pause()
+                    self.sleepRemainingSeconds = nil
+                    return
+                }
+            }
+        }
+    }
+
+    func restoreLastTrackIfIdle(_ track: UnifiedTrack) {
+        guard currentTrack == nil else { return }
+        currentTrack = track
+        duration = track.duration
+        loadLyrics(for: track, forceRefresh: false)
+    }
+
+    /// Populates a deterministic preview state solely for automated CI simulator screenshots (`DUOTONE_DEMO=1`).
+    func loadDemoPreviewState(track: UnifiedTrack) {
+        currentTrack = track
+        queue = [track]
+        currentTime = 46.5
+        duration = track.duration
+        isPlaying = true
+        isLoadingLyrics = false
+        lyrics = [
+            LyricLine(id: 0, startTime: 22, duration: 7, text: "最後のキスはタバコの flavor がした", translation: "最后的吻带着淡淡烟草的味道"),
+            LyricLine(id: 1, startTime: 30, duration: 8, text: "ニガくてせつない香り", translation: "苦涩却又令人心痛的香气"),
+            LyricLine(
+                id: 2,
+                startTime: 42,
+                duration: 9,
+                text: "明日の今頃には あなたはどこにいるんだろう",
+                translation: "明天的这个时候 你又会在哪里呢",
+                words: [
+                    LyricWord(id: 0, text: "明日の今頃には ", startTime: 42.0, duration: 3.5),
+                    LyricWord(id: 1, text: "あなたは", startTime: 45.5, duration: 1.8),
+                    LyricWord(id: 2, text: "どこにいるんだろう", startTime: 47.3, duration: 3.2)
+                ]
+            ),
+            LyricLine(id: 3, startTime: 52, duration: 8, text: "誰を想ってるんだろう", translation: "心里又在想着谁呢"),
+            LyricLine(id: 4, startTime: 61, duration: 9, text: "You are always gonna be my love", translation: "你永远都是我的挚爱")
+        ]
+        spectrum = AudioSpectrumFrame(
+            bass: 0.62,
+            mid: 0.54,
+            treble: 0.48,
+            peakLeft: 0.72,
+            peakRight: 0.66,
+            bands: [0.35, 0.52, 0.74, 0.88, 0.68, 0.92, 0.78, 0.60, 0.84, 0.70, 0.55, 0.76, 0.62, 0.48, 0.36, 0.28]
+        )
+    }
+
+    func reloadLyrics() {
+        guard let track = currentTrack else { return }
+        loadLyrics(for: track, forceRefresh: true)
+    }
+
+    func showBanner(_ message: String) {
+        errorBanner = message
+        bannerDismissTask?.cancel()
+        bannerDismissTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4.0))
+            guard !Task.isCancelled else { return }
+            self?.errorBanner = nil
+        }
+    }
+
     // MARK: - Internal Track Startup
 
     private func startTrack(_ track: UnifiedTrack) {
@@ -182,8 +272,9 @@ final class UnifiedPlayerController: ObservableObject {
         isLoadingTrack = true
         errorBanner = nil
         lyrics = []
+        onTrackPlayed?(track)
         updateNowPlayingInfo()
-        loadLyrics(for: track)
+        loadLyrics(for: track, forceRefresh: false)
 
         switch track.platform {
         case .appleMusic:
@@ -194,9 +285,10 @@ final class UnifiedPlayerController: ObservableObject {
 
         case .netease:
             appleBridge.pause()
+            let desiredQuality = preferredNetEaseQuality
             Task {
                 do {
-                    let stream = try await NetEaseClient.shared.fetchStreamURL(songId: track.platformId)
+                    let stream = try await NetEaseClient.shared.fetchStreamURL(songId: track.platformId, level: desiredQuality)
                     guard self.currentTrack?.id == track.id else { return }
                     self.neteaseEngine.play(
                         url: stream.url,
@@ -210,36 +302,66 @@ final class UnifiedPlayerController: ObservableObject {
                     guard self.currentTrack?.id == track.id else { return }
                     self.isLoadingTrack = false
                     self.isPlaying = false
-                    self.errorBanner = error.localizedDescription
+                    self.showBanner(error.localizedDescription)
                 }
             }
         }
     }
 
-    private func loadLyrics(for track: UnifiedTrack) {
+    private func loadLyrics(for track: UnifiedTrack, forceRefresh: Bool) {
         lyricTask?.cancel()
+        isLoadingLyrics = true
         lyricTask = Task {
-            if track.platform == .netease {
-                if let parsed = try? await NetEaseClient.shared.fetchLyrics(songId: track.platformId),
-                   !Task.isCancelled {
-                    self.lyrics = parsed
-                }
-            } else {
-                // Apple Music web mode: display clean placeholder or fetched metadata until native TTML hook triggers
-                self.lyrics = []
-            }
+            let parsed = await UnifiedLyricsService.shared.fetchLyrics(for: track, forceRefresh: forceRefresh)
+            guard !Task.isCancelled, self.currentTrack?.id == track.id else { return }
+            self.lyrics = parsed
+            self.isLoadingLyrics = false
         }
     }
 
-    // MARK: - Audio Session, Remote Commands & Now Playing
+    // MARK: - Audio Session, Interruptions, Remote Commands & Now Playing
 
     private func configureAudioSession() {
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.playback, mode: .default, options: [.allowAirPlay])
+            if !audioSessionConfigured {
+                // Note: `.playback` natively supports AirPlay; passing `.allowAirPlay` throws OSStatus -50 on iOS!
+                try session.setCategory(.playback, mode: .default, options: [])
+                audioSessionConfigured = true
+            }
             try session.setActive(true)
         } catch {
-            errorBanner = "音频会话初始化失败: \(error.localizedDescription)"
+            audioSessionConfigured = false
+            // Retry with basic playback category cleanly without spamming user
+            try? session.setCategory(.playback)
+            try? session.setActive(true)
+        }
+    }
+
+    private func configureInterruptionObserver() {
+        NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] note in
+            guard let info = note.userInfo,
+                  let typeVal = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  let type = AVAudioSession.InterruptionType(rawValue: typeVal) else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                switch type {
+                case .began:
+                    self.pause()
+                case .ended:
+                    if let optVal = info[AVAudioSessionInterruptionOptionKey] as? UInt,
+                       AVAudioSession.InterruptionOptions(rawValue: optVal).contains(.shouldResume),
+                       let track = self.currentTrack {
+                        self.resume(platform: track.platform)
+                    }
+                @unknown default:
+                    break
+                }
+            }
         }
     }
 

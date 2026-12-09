@@ -136,6 +136,33 @@ public actor AppleMusicAPIClient {
         _ = try await requestJSON(path: "/v1/me/library/playlists/\(playlistId)/tracks", method: "POST", jsonBody: body)
     }
 
+    /// Fetches official Apple Music syllable-synced or line-synced TTML lyrics.
+    public func fetchLyrics(songId: String) async throws -> [LyricLine] {
+        // 1. Try word-by-word syllable lyrics first
+        if let ttml = try? await fetchTTMLString(path: "/v1/catalog/\(storefront)/songs/\(songId)/syllable-lyrics") {
+            let parsed = LyricsParser.parseTTML(ttml)
+            if !parsed.isEmpty { return parsed }
+        }
+        // 2. Fallback to standard line-synced lyrics
+        if let ttml = try? await fetchTTMLString(path: "/v1/catalog/\(storefront)/songs/\(songId)/lyrics") {
+            let parsed = LyricsParser.parseTTML(ttml)
+            if !parsed.isEmpty { return parsed }
+        }
+        return []
+    }
+
+    private func fetchTTMLString(path: String) async throws -> String? {
+        let json = try await requestJSON(path: path)
+        guard let data = json["data"] as? [[String: Any]],
+              let first = data.first,
+              let attr = first["attributes"] as? [String: Any],
+              let ttml = attr["ttml"] as? String,
+              !ttml.isEmpty else {
+            return nil
+        }
+        return ttml
+    }
+
     // MARK: - HTTP Core
 
     private func requestJSON(path: String, method: String = "GET", jsonBody: [String: Any]? = nil) async throws -> [String: Any] {

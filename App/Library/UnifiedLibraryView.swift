@@ -117,6 +117,49 @@ struct UnifiedLibraryView: View {
                         }
                     }
 
+                    // 1.5 Recently Played Horizontal Cover Strip
+                    if !libraryVM.recentTracks.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("最近播放")
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundStyle(.white)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 12) {
+                                    ForEach(libraryVM.recentTracks.prefix(12)) { track in
+                                        Button {
+                                            player.play(track: track, in: libraryVM.recentTracks)
+                                        } label: {
+                                            VStack(alignment: .leading, spacing: 6) {
+                                                AsyncImage(url: track.artworkURL) { phase in
+                                                    switch phase {
+                                                    case .success(let img): img.resizable().scaledToFill()
+                                                    default: Color.white.opacity(0.1)
+                                                    }
+                                                }
+                                                .frame(width: 88, height: 88)
+                                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                                .overlay(alignment: .topTrailing) {
+                                                    PlatformBadge(platform: track.platform, compact: true)
+                                                        .padding(5)
+                                                }
+                                                Text(track.title)
+                                                    .font(.system(size: 12, weight: .semibold))
+                                                    .foregroundStyle(.white)
+                                                    .lineLimit(1)
+                                                Text(track.artist)
+                                                    .font(.system(size: 10))
+                                                    .foregroundStyle(.white.opacity(0.55))
+                                                    .lineLimit(1)
+                                            }
+                                            .frame(width: 88)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // 2. Interleaved Daily Recommendations
                     if !libraryVM.dailyRecommendations.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
@@ -151,6 +194,9 @@ struct UnifiedLibraryView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
+            }
+            .refreshable {
+                await libraryVM.bootstrap()
             }
             .background(Color.clear)
             .alert("新建双源混合歌单", isPresented: $showCreateAlert) {

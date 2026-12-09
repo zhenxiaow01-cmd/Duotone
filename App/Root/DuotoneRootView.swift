@@ -22,7 +22,7 @@ enum InspectorTab: String, CaseIterable, Identifiable {
 }
 
 /// Master single-view-tree root adapting fluidly across all 3 iPhone Duo postures
-/// (Compact Outer / Unfolded Flat Dual-Pane / Tabletop Half-Folded) without tearing down audio or Metal rendering.
+/// (Full-bleed Compact Outer / Unfolded Flat Dual-Pane / Tabletop Half-Folded) without tearing down audio or Metal rendering.
 struct DuotoneRootView: View {
     @StateObject private var player = UnifiedPlayerController.shared
     @StateObject private var libraryVM = LibraryViewModel()
@@ -30,6 +30,8 @@ struct DuotoneRootView: View {
 
     @AppStorage("visualStageMode") private var stageModeRaw: String = VisualStageMode.auraGlass.rawValue
     @AppStorage("shaderPreset") private var shaderPresetRaw: Int = ShaderStagePreset.auraMesh.rawValue
+
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var hingeDegrees: Double?
     @State private var hingeClosed: Bool = false
@@ -71,7 +73,7 @@ struct DuotoneRootView: View {
                     .frame(width: 1, height: 1)
                     .opacity(0.01)
 
-                // 2. Full-bleed audio-reactive Metal Stage Background
+                // 2. Edge-to-edge 120Hz audio-reactive Metal Stage Background
                 MetalStageView(
                     preset: shaderPreset.wrappedValue,
                     palette: colorExtractor.palette,
@@ -79,9 +81,9 @@ struct DuotoneRootView: View {
                     mid: player.spectrum.mid,
                     treble: player.spectrum.treble
                 )
-                .ignoresSafeArea()
+                .frame(width: geo.size.width, height: geo.size.height)
 
-                // 3. Adaptive 3-Posture Layout Engine
+                // 3. Adaptive 3-Posture Full-Bleed Layout Engine
                 switch duo.posture {
                 case .compactOuter:
                     compactOuterLayout(duo: duo, safeArea: geo.safeAreaInsets)
@@ -93,13 +95,12 @@ struct DuotoneRootView: View {
                     tabletopHalfFoldLayout(duo: duo, safeArea: geo.safeAreaInsets)
                 }
 
-                // Error toast overlay
+                // 4. Non-obstructive top toast banner (never covers transport controls!)
                 if let banner = player.errorBanner {
                     VStack {
-                        Spacer()
                         HStack(spacing: 8) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.yellow)
+                            Image(systemName: "info.circle.fill")
+                                .foregroundStyle(DuotoneDesign.champagne)
                             Text(banner)
                                 .font(.system(size: 12, weight: .medium))
                                 .foregroundStyle(.white)
@@ -113,18 +114,31 @@ struct DuotoneRootView: View {
                             }
                         }
                         .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
+                        .padding(.vertical, 9)
                         .liquidGlassCapsule()
-                        .padding(.bottom, 96)
+                        .padding(.top, max(geo.safeAreaInsets.top, duo.topSafeInsetForCamera) + 52)
+                        .padding(.horizontal, 20)
+                        Spacer()
                     }
-                    .frame(maxWidth: .infinity)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
+            .frame(width: geo.size.width, height: geo.size.height)
         }
+        .ignoresSafeArea()
         .observeDuoHinge(degrees: $hingeDegrees, isClosed: $hingeClosed)
         .task {
+            applyPreviewEnvironmentIfRequested()
             await libraryVM.bootstrap()
+            GlassTiltMotion.shared.startIfAllowed()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                GlassTiltMotion.shared.startIfAllowed()
+            } else {
+                GlassTiltMotion.shared.stop()
+            }
         }
         .onChange(of: player.currentTrack?.artworkURL) { _, newURL in
             colorExtractor.update(artworkURL: newURL)
@@ -156,35 +170,34 @@ struct DuotoneRootView: View {
         }
     }
 
-    // MARK: - Posture 1: Outer Display (5.4" Compact / Standard iPhone)
+    // MARK: - Posture 1: Edge-to-Edge Outer Display (5.4" Compact / Standard iPhone)
 
     private func compactOuterLayout(duo: DuoStageGeometry, safeArea: EdgeInsets) -> some View {
-        VStack(spacing: 10) {
+        let topPad = max(safeArea.top, duo.topSafeInsetForCamera, 18) + 4
+        let bottomPad = max(safeArea.bottom, 14)
+
+        return VStack(spacing: 10) {
             topChromeBar(showPostureToggle: true)
-                .padding(.top, max(safeArea.top, duo.topSafeInsetForCamera) + 4)
-                .padding(.horizontal, 16)
+                .padding(.top, topPad)
+                .padding(.horizontal, 18)
 
             GeometryReader { stageGeo in
-                VisualStageCenterpiece(
-                    track: player.currentTrack,
-                    artwork: colorExtractor.artworkImage,
-                    isPlaying: player.isPlaying,
-                    stageMode: stageMode.wrappedValue,
-                    spectrum: player.spectrum,
-                    accentColor: colorExtractor.accentColor,
-                    availableSize: stageGeo.size,
-                    lyrics: player.lyrics,
-                    currentTime: player.currentTime,
-                    onSeek: { player.seek(to: $0) }
-                )
+                stageCenterpiece(size: stageGeo.size, compactLyricsAction: {
+                    if stageMode.wrappedValue == .shaderStage {
+                        stageMode.wrappedValue = .auraGlass
+                    } else {
+                        activeTab = .lyrics
+                        showCompactDrawer = true
+                    }
+                })
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 14)
 
-            transportConsole(compact: duo.canvasSize.height < 720)
-                .padding(.horizontal, 16)
+            transportConsole(compact: duo.canvasSize.height < 710)
+                .padding(.horizontal, 18)
 
-            // Bottom Liquid Glass Dock
+            // Airy Liquid Glass Floating Navigation Dock
             HStack(spacing: 0) {
                 ForEach(InspectorTab.allCases) { tab in
                     Button {
@@ -192,23 +205,23 @@ struct DuotoneRootView: View {
                         activeTab = tab
                         showCompactDrawer = true
                     } label: {
-                        VStack(spacing: 4) {
+                        VStack(spacing: 3) {
                             Image(systemName: tab.iconName)
-                                .font(.system(size: 16, weight: .semibold))
+                                .font(.system(size: 15, weight: .semibold))
                             Text(tab.rawValue)
                                 .font(.system(size: 10, weight: .medium))
                         }
-                        .foregroundStyle(.white.opacity(0.86))
+                        .foregroundStyle(.white.opacity(0.9))
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
+                        .padding(.vertical, 9)
                     }
                     .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 8)
             .liquidGlassCapsule(tint: colorExtractor.accentColor)
-            .padding(.horizontal, 20)
-            .padding(.bottom, max(safeArea.bottom, 12))
+            .padding(.horizontal, 22)
+            .padding(.bottom, bottomPad)
         }
         .frame(width: duo.canvasSize.width, height: duo.canvasSize.height)
     }
@@ -216,33 +229,29 @@ struct DuotoneRootView: View {
     // MARK: - Posture 2: Unfolded Flat (7.6" Inner Screen) / Book Vertical Fold
 
     private func splitEditorialLayout(duo: DuoStageGeometry, safeArea: EdgeInsets) -> some View {
-        ZStack(alignment: .topLeading) {
-            // Left Pane: Luxury Visual Stage + Transport Controls
+        let topPad = max(safeArea.top, 16)
+        let bottomPad = max(safeArea.bottom, 14)
+
+        return ZStack(alignment: .topLeading) {
+            // Left Pane: Luxury Visual Stage + Airy Transport Controls
             VStack(spacing: 12) {
                 topChromeBar(showPostureToggle: true)
-                    .padding(.top, max(safeArea.top, 14))
-                    .padding(.horizontal, 16)
+                    .padding(.top, topPad)
+                    .padding(.horizontal, 18)
 
                 GeometryReader { stageGeo in
-                    VisualStageCenterpiece(
-                        track: player.currentTrack,
-                        artwork: colorExtractor.artworkImage,
-                        isPlaying: player.isPlaying,
-                        stageMode: stageMode.wrappedValue,
-                        spectrum: player.spectrum,
-                        accentColor: colorExtractor.accentColor,
-                        availableSize: stageGeo.size,
-                        lyrics: player.lyrics,
-                        currentTime: player.currentTime,
-                        onSeek: { player.seek(to: $0) }
-                    )
+                    stageCenterpiece(size: stageGeo.size, compactLyricsAction: {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                            activeTab = .lyrics
+                        }
+                    })
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.horizontal, 10)
 
                 transportConsole(compact: duo.stageRect.height < 640)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, max(safeArea.bottom, 14))
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, bottomPad)
             }
             .frame(width: duo.stageRect.width, height: duo.stageRect.height)
             .offset(x: duo.stageRect.minX, y: duo.stageRect.minY)
@@ -251,16 +260,14 @@ struct DuotoneRootView: View {
             if let right = duo.inspectorRect {
                 VStack(spacing: 12) {
                     inspectorTabBar
-                        .padding(.top, max(safeArea.top, 14))
+                        .padding(.top, topPad)
                         .padding(.horizontal, 14)
 
                     inspectorContent
                 }
-                .frame(width: right.width, height: right.height)
+                .frame(width: right.width - 10, height: right.height - 16)
                 .liquidGlassCard(cornerRadius: 28, tint: colorExtractor.accentColor)
-                .padding(.vertical, 8)
-                .padding(.trailing, 8)
-                .offset(x: right.minX, y: right.minY)
+                .offset(x: right.minX + 2, y: right.minY + 8)
             }
         }
     }
@@ -270,24 +277,16 @@ struct DuotoneRootView: View {
     private func tabletopHalfFoldLayout(duo: DuoStageGeometry, safeArea: EdgeInsets) -> some View {
         ZStack(alignment: .topLeading) {
             // Upper Half: Pure Gallery Display Stage (Artwork / Vinyl / Metal Lyrics, zero clutter)
-            ZStack {
-                VisualStageCenterpiece(
-                    track: player.currentTrack,
-                    artwork: colorExtractor.artworkImage,
-                    isPlaying: player.isPlaying,
-                    stageMode: stageMode.wrappedValue,
-                    spectrum: player.spectrum,
-                    accentColor: colorExtractor.accentColor,
-                    availableSize: CGSize(width: duo.stageRect.width - 36, height: duo.stageRect.height - 24),
-                    lyrics: player.lyrics,
-                    currentTime: player.currentTime,
-                    onSeek: { player.seek(to: $0) }
-                )
+            GeometryReader { upperGeo in
+                stageCenterpiece(size: upperGeo.size, compactLyricsAction: {
+                    stageMode.wrappedValue = stageMode.wrappedValue == .shaderStage ? .auraGlass : .shaderStage
+                })
             }
+            .padding(14)
             .frame(width: duo.stageRect.width, height: duo.stageRect.height)
             .offset(x: duo.stageRect.minX, y: duo.stageRect.minY)
 
-            // Subtle physical hinge matte mask
+            // Subtle physical hinge matte seam
             if let seam = duo.hingeSeamRect {
                 Rectangle()
                     .fill(Color.black.opacity(0.65))
@@ -295,35 +294,54 @@ struct DuotoneRootView: View {
                     .offset(x: seam.minX, y: seam.minY)
             }
 
-            // Lower Half: Tactile Hi-Fi Console + Quick Controls + Inspector
+            // Lower Half: Tactile Hi-Fi Console + Inspector
             if let bottom = duo.inspectorRect {
-                VStack(spacing: 12) {
+                VStack(spacing: 10) {
                     topChromeBar(showPostureToggle: true)
                         .padding(.horizontal, 18)
-                        .padding(.top, 12)
+                        .padding(.top, 10)
 
                     transportConsole(compact: true)
                         .padding(.horizontal, 18)
 
-                    HStack(spacing: 10) {
-                        inspectorTabBar
-                    }
-                    .padding(.horizontal, 18)
+                    inspectorTabBar
+                        .padding(.horizontal, 18)
 
                     inspectorContent
+                        .padding(.bottom, max(safeArea.bottom, 8))
                 }
                 .frame(width: bottom.width, height: bottom.height)
-                .background(Color.black.opacity(0.45))
+                .background(Color.black.opacity(0.42))
                 .offset(x: bottom.minX, y: bottom.minY)
             }
         }
     }
 
-    // MARK: - Shared Luxury Components
+    private func stageCenterpiece(size: CGSize, compactLyricsAction: @escaping () -> Void) -> some View {
+        VisualStageCenterpiece(
+            track: player.currentTrack,
+            artwork: colorExtractor.artworkImage,
+            isPlaying: player.isPlaying,
+            stageMode: stageMode.wrappedValue,
+            spectrum: player.spectrum,
+            accentColor: colorExtractor.accentColor,
+            availableSize: size,
+            lyrics: player.lyrics,
+            isLoadingLyrics: player.isLoadingLyrics,
+            currentTime: player.currentTime,
+            onSeek: { player.seek(to: $0) },
+            onSkipNext: { player.nextTrack() },
+            onSkipPrevious: { player.previousTrack() },
+            onTapLyrics: compactLyricsAction,
+            onRetryLyrics: { player.reloadLyrics() }
+        )
+    }
+
+    // MARK: - Shared Luxury Chrome & Transport
 
     private func topChromeBar(showPostureToggle: Bool) -> some View {
-        HStack(spacing: 10) {
-            // 3-Mode Visual Stage Switcher
+        HStack(spacing: 8) {
+            // 3-Mode Visual Stage + 4-Shader Switcher
             Menu {
                 Section("视觉美学舞台") {
                     ForEach(VisualStageMode.allCases) { mode in
@@ -334,7 +352,7 @@ struct DuotoneRootView: View {
                         }
                     }
                 }
-                Section("Metal 动态画布") {
+                Section("120Hz Metal 动态画布") {
                     ForEach(ShaderStagePreset.allCases) { preset in
                         Button {
                             shaderPreset.wrappedValue = preset
@@ -346,13 +364,35 @@ struct DuotoneRootView: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: stageMode.wrappedValue.iconName)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(DuotoneDesign.champagne)
                     Text(stageMode.wrappedValue.rawValue)
                         .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
                 }
-                .foregroundStyle(.white)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
+                .liquidGlassCapsule()
+            }
+
+            // Sleep Timer Quick Menu (inspired by YinDuo)
+            Menu {
+                Button("关闭定时") { player.setSleepTimer(minutes: nil) }
+                Button("15 分钟后暂停") { player.setSleepTimer(minutes: 15) }
+                Button("30 分钟后暂停") { player.setSleepTimer(minutes: 30) }
+                Button("60 分钟后暂停") { player.setSleepTimer(minutes: 60) }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: player.sleepRemainingSeconds != nil ? "moon.zzz.fill" : "moon.stars")
+                        .font(.system(size: 12, weight: .semibold))
+                    if let secs = player.sleepRemainingSeconds {
+                        Text("\(max(1, (secs + 59) / 60))m")
+                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    }
+                }
+                .foregroundStyle(player.sleepRemainingSeconds != nil ? DuotoneDesign.champagne : .white.opacity(0.82))
+                .padding(.horizontal, player.sleepRemainingSeconds != nil ? 10 : 0)
+                .frame(minWidth: 34, minHeight: 34)
                 .liquidGlassCapsule()
             }
 
@@ -366,11 +406,10 @@ struct DuotoneRootView: View {
                 } label: {
                     Image(systemName: manualTabletopPreview ? "rectangle.split.1x2.fill" : "rectangle.split.1x2")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(manualTabletopPreview ? DuotoneDesign.champagne : .white.opacity(0.8))
+                        .foregroundStyle(manualTabletopPreview ? DuotoneDesign.champagne : .white.opacity(0.82))
                         .frame(width: 34, height: 34)
                         .liquidGlassCapsule()
                 }
-                .accessibilityLabel("切换半折叠桌面态预览")
             }
 
             Button {
@@ -401,23 +440,24 @@ struct DuotoneRootView: View {
         }
     }
 
+    /// Airy, open editorial transport console (no heavy boxy gray card; lets the 120Hz Metal stage shine through!).
     private func transportConsole(compact: Bool) -> some View {
-        VStack(spacing: compact ? 10 : 14) {
-            // Track Meta + Favorite + Add to Hybrid Playlist
+        VStack(spacing: compact ? 8 : 12) {
+            // Track Meta + Heart + Add to Hybrid Playlist
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(player.currentTrack?.title ?? "双韵 Duotone")
-                            .font(.system(size: compact ? 17 : 20, weight: .bold))
+                            .font(.system(size: compact ? 18 : 21, weight: .bold, design: .rounded))
                             .foregroundStyle(.white)
                             .lineLimit(1)
                         if let platform = player.currentTrack?.platform {
                             PlatformBadge(platform: platform)
                         }
                     }
-                    Text(player.currentTrack?.artist ?? "登录 Apple Music 与网易云，开启双源音乐旅程")
+                    Text(player.currentTrack?.artist ?? "Apple Music × 网易云双源无界融合")
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.65))
+                        .foregroundStyle(DuotoneDesign.champagne.opacity(0.78))
                         .lineLimit(1)
                 }
 
@@ -429,55 +469,35 @@ struct DuotoneRootView: View {
                         libraryVM.toggleFavorite(track)
                     } label: {
                         Image(systemName: liked ? "heart.fill" : "heart")
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(liked ? DuotoneDesign.appleRose : .white.opacity(0.75))
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(liked ? DuotoneDesign.appleRose : .white.opacity(0.85))
                             .frame(width: 36, height: 36)
-                            .background(Color.white.opacity(0.08), in: Circle())
+                            .liquidGlassCapsule()
                     }
 
                     Button {
                         trackForPlaylistSheet = track
                     } label: {
                         Image(systemName: "plus")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.85))
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.9))
                             .frame(width: 36, height: 36)
-                            .background(Color.white.opacity(0.08), in: Circle())
+                            .liquidGlassCapsule()
                     }
                 }
             }
 
-            // Progress Scrubber
-            VStack(spacing: 4) {
-                Slider(
-                    value: Binding(
-                        get: { player.currentTime },
-                        set: { player.seek(to: $0) }
-                    ),
-                    in: 0...max(player.duration, 1)
-                )
-                .tint(colorExtractor.accentColor)
-
-                HStack {
-                    Text(formatTime(player.currentTime))
-                    Spacer()
-                    if let quality = player.currentTrack?.quality {
-                        Text(quality.rawValue)
-                            .font(.system(size: 9, weight: .bold, design: .monospaced))
-                            .foregroundStyle(DuotoneDesign.champagne.opacity(0.8))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.white.opacity(0.08), in: Capsule())
-                    }
-                    Spacer()
-                    Text(formatTime(player.duration))
-                }
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.5))
-            }
+            // Custom Magnetic Hairline Scrubber
+            DuotoneScrubber(
+                currentTime: player.currentTime,
+                duration: player.duration,
+                accentColor: colorExtractor.accentColor,
+                quality: player.currentTrack?.quality,
+                onSeek: { player.seek(to: $0) }
+            )
 
             // Primary Playback Controls
-            HStack(spacing: compact ? 22 : 28) {
+            HStack(spacing: compact ? 24 : 30) {
                 Button {
                     player.shuffleEnabled.toggle()
                 } label: {
@@ -493,6 +513,7 @@ struct DuotoneRootView: View {
                     Image(systemName: "backward.fill")
                         .font(.system(size: 22))
                         .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.35), radius: 6)
                 }
 
                 Button {
@@ -503,7 +524,7 @@ struct DuotoneRootView: View {
                         Circle()
                             .fill(.white)
                             .frame(width: compact ? 50 : 58, height: compact ? 50 : 58)
-                            .shadow(color: colorExtractor.accentColor.opacity(0.45), radius: 14, y: 4)
+                            .shadow(color: colorExtractor.accentColor.opacity(0.55), radius: 18, y: 5)
                         if player.isLoadingTrack {
                             ProgressView().tint(.black)
                         } else {
@@ -522,6 +543,7 @@ struct DuotoneRootView: View {
                     Image(systemName: "forward.fill")
                         .font(.system(size: 22))
                         .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.35), radius: 6)
                 }
 
                 Button {
@@ -532,9 +554,9 @@ struct DuotoneRootView: View {
                         .foregroundStyle(player.repeatMode == .off ? .white.opacity(0.55) : DuotoneDesign.champagne)
                 }
             }
+            .padding(.top, 2)
         }
-        .padding(compact ? 14 : 18)
-        .liquidGlassCard(cornerRadius: 26, tint: colorExtractor.accentColor)
+        .padding(.horizontal, 6)
     }
 
     private var inspectorTabBar: some View {
@@ -568,9 +590,11 @@ struct DuotoneRootView: View {
         case .lyrics:
             KineticLyricsView(
                 lines: player.lyrics,
+                isLoading: player.isLoadingLyrics,
                 currentTime: player.currentTime,
                 accentColor: colorExtractor.accentColor,
-                onSeek: { player.seek(to: $0) }
+                onSeek: { player.seek(to: $0) },
+                onRetry: { player.reloadLyrics() }
             )
         case .library:
             UnifiedLibraryView(libraryVM: libraryVM, onOpenLogin: { showLoginSheet = true })
@@ -644,8 +668,28 @@ struct DuotoneRootView: View {
         .preferredColorScheme(.dark)
     }
 
-    private func formatTime(_ seconds: TimeInterval) -> String {
-        let total = max(0, Int(seconds.isFinite ? seconds : 0))
-        return String(format: "%d:%02d", total / 60, total % 60)
+    /// Optional simulator screenshot preview hook (ONLY active when launched with `DUOTONE_DEMO=1`).
+    private func applyPreviewEnvironmentIfRequested() {
+        let env = ProcessInfo.processInfo.environment
+        guard env["DUOTONE_DEMO"] == "1" else { return }
+        if let mode = env["DUOTONE_STAGE"], let parsed = VisualStageMode(rawValue: mode) {
+            stageModeRaw = parsed.rawValue
+        }
+        if let shader = env["DUOTONE_SHADER"], let idx = Int(shader) {
+            shaderPresetRaw = idx
+        }
+        let demoTrack = UnifiedTrack(
+            platform: .appleMusic,
+            platformId: "demo-first-love",
+            title: "First Love (Remastered)",
+            artist: "宇多田光 · Utada Hikaru",
+            album: "First Love",
+            duration: 258,
+            artworkURL: nil,
+            quality: .lossless
+        )
+        player.loadDemoPreviewState(track: demoTrack)
+        libraryVM.appleMusicConnected = true
+        libraryVM.neteaseProfile = AccountProfile(platform: .netease, userId: "0", nickname: "双韵试听", isVIP: true)
     }
 }
