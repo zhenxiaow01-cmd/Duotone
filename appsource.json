@@ -1,21 +1,21 @@
 {
   "name": "双韵 Duotone 官方源",
   "identifier": "com.duotone.source",
-  "subtitle": "Apple Music × 网易云双源聚合 · AI 智能排歌 · iPhone Duo 原生客户端",
+  "subtitle": "Apple Music × 网易云双源聚合 · MineRadio 3D 封面粒子 · iPhone Duo 原生客户端",
   "iconURL": "https://raw.githubusercontent.com/zhenxiaow01-cmd/Duotone/main/App/Assets.xcassets/AppIcon.appiconset/AppIcon-Default.png",
   "apps": [
     {
       "name": "双韵",
       "bundleIdentifier": "com.duotone.music",
       "developerName": "Duotone",
-      "version": "2.1.1",
+      "version": "3.0.0",
       "versionDate": "2026-12-09",
-      "versionDescription": "v2.1.1 视觉精雕打磨：融合 MineRadio 3D 粒子星河现场（消除粒子边缘接缝与中心收束）、实时视觉控制台、3D 空间透视逐字双语歌词、纯净沉浸观演模式、3D CoverFlow 立体歌单架、灵动岛/外屏开孔精准避让、曜石黑深色启动屏，以及 Apple Music + 网易云三层全平台同步歌词与 OSStatus -50 彻底修复。",
-      "downloadURL": "https://github.com/zhenxiaow01-cmd/Duotone/releases/download/v2.1.1/Duotone-unsigned.ipa",
-      "localizedDescription": "专为 iPhone Duo 折叠屏与 iOS 27.2 打造的 Apple Music × 网易云双源音乐聚合播放器，内置 AI 智能排歌导演台与 120Hz Metal 视觉舞台（开源、非官方）。",
+      "versionDescription": "v3.0.0 MineRadio 原生复刻大改版（全适配 iPhone Duo）：1) 全新 14,400 点 Metal GPU 3D 专辑封面粒子引擎（直接将专辑封面打散为 3D 发光点云，支持拖动手势 3D 旋转与指尖磁力排斥，4 种形态：封面粒子 / 3D 星球 / 唱片漩涡 / 粒子星河）；2) 1:1 复刻 MineRadio 深空冷黑（#05070A）× 冰青（#00F5D4）× 香槟金烟熏暗玻璃美学，重做顶部悬浮搜索胶囊与一体化底栏控制条；3) iPhone Duo 三姿态粒子中心自适应避让折痕，全平台三层同步歌词与 OSStatus -50 彻底修复。",
+      "downloadURL": "https://github.com/zhenxiaow01-cmd/Duotone/releases/download/v3.0.0/Duotone-unsigned.ipa",
+      "localizedDescription": "专为 iPhone Duo 折叠屏与 iOS 27.2 打造的 Apple Music × 网易云双源音乐聚合播放器，原生复刻 MineRadio 14,400 点 3D 封面粒子舞台与 AI 智能排歌导演台。",
       "iconURL": "https://raw.githubusercontent.com/zhenxiaow01-cmd/Duotone/main/App/Assets.xcassets/AppIcon.appiconset/AppIcon-Default.png",
-      "tintColor": "FA2D48",
-      "size": 7674874
+      "tintColor": "00F5D4",
+      "size": 7800000
     }
   ]
 }

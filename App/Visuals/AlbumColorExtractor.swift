@@ -6,11 +6,18 @@ import UIKit
 /// using HSV saturation & contrast normalization so neutral/skin-tone covers never turn muddy gray-brown.
 @MainActor
 final class AlbumColorExtractor: ObservableObject {
-    @Published private(set) var palette: StagePalette = .obsidianRose
-    @Published private(set) var accentColor: Color = Color(red: 0.96, green: 0.24, blue: 0.36)
+    @Published private(set) var palette: StagePalette = .obsidianCyan
+    @Published private(set) var accentColor: Color = DuotoneDesign.cyanAccent
     @Published private(set) var artworkImage: UIImage?
 
     private var currentURL: URL?
+
+    func setDirectArtwork(_ image: UIImage) {
+        self.artworkImage = image
+        let extracted = Self.samplePalette(from: image)
+        self.palette = extracted.palette
+        self.accentColor = extracted.accent
+    }
 
     func update(artworkURL: URL?) {
         guard artworkURL != currentURL else { return }

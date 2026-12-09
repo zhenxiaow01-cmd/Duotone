@@ -2,9 +2,7 @@ import DuotoneShaders
 import SwiftUI
 import UIKit
 
-/// MineRadio-inspired Live Visual Studio Console:
-/// Real-time control over Stage Mode, 5 Metal 120Hz visualizers, Particle Density, Bloom, Speed,
-/// 3D Spatial Lyrics, and Immersive Concert Mode.
+/// Authentic MineRadio `#fx-panel` Visual Console (Smoked Obsidian + Arctic Cyan accents).
 struct VisualStudioSheet: View {
     @Binding var stageMode: VisualStageMode
     @Binding var shaderPreset: ShaderStagePreset
@@ -19,12 +17,12 @@ struct VisualStudioSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 22) {
-                    // 1. Primary Stage Mode Selector
+                VStack(alignment: .leading, spacing: 20) {
+                    // 1. Primary Stage Mode
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("舞台形态")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(DuotoneDesign.champagne)
+                        Text("舞台模式")
+                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .foregroundStyle(DuotoneDesign.muted)
 
                         HStack(spacing: 10) {
                             ForEach(VisualStageMode.allCases) { mode in
@@ -37,16 +35,16 @@ struct VisualStudioSheet: View {
                                 } label: {
                                     VStack(spacing: 6) {
                                         Image(systemName: mode.iconName)
-                                            .font(.system(size: 18, weight: .semibold))
+                                            .font(.system(size: 16, weight: .semibold))
                                         Text(mode.rawValue)
-                                            .font(.system(size: 12, weight: .bold))
+                                            .font(.system(size: 12, weight: .semibold))
                                     }
-                                    .foregroundStyle(active ? .black : .white.opacity(0.85))
+                                    .foregroundStyle(active ? DuotoneDesign.obsidian : DuotoneDesign.ink)
                                     .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 14)
+                                    .padding(.vertical, 13)
                                     .background(
-                                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                            .fill(active ? Color.white : Color.white.opacity(0.08))
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .fill(active ? DuotoneDesign.cyanAccent : Color.white.opacity(0.06))
                                     )
                                 }
                                 .buttonStyle(.plain)
@@ -54,35 +52,39 @@ struct VisualStudioSheet: View {
                         }
                     }
 
-                    // 2. 120Hz Metal Visual Scene Presets (MineRadio Galaxy + YinDuo Ripple + Silk Wave)
+                    // 2. MineRadio 4 3D Particle Formations
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("120Hz 音频可视化背景")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(DuotoneDesign.champagne)
+                        Text("3D 封面粒子形态（14,400 GPU 点云）")
+                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .foregroundStyle(DuotoneDesign.muted)
 
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                             ForEach(ShaderStagePreset.allCases) { preset in
                                 let active = shaderPreset == preset
                                 Button {
                                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                     shaderPreset = preset
-                                } label: {
-                                    VStack(spacing: 6) {
-                                        Image(systemName: preset.iconName)
-                                            .font(.system(size: 16, weight: .semibold))
-                                            .foregroundStyle(active ? DuotoneDesign.champagne : .white.opacity(0.75))
-                                        Text(preset.title)
-                                            .font(.system(size: 12, weight: .semibold))
-                                            .foregroundStyle(.white)
+                                    if stageMode != .particleStage {
+                                        stageMode = .particleStage
                                     }
-                                    .frame(maxWidth: .infinity)
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: preset.iconName)
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundStyle(active ? DuotoneDesign.cyanAccent : DuotoneDesign.muted)
+                                        Text(preset.title)
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(DuotoneDesign.ink)
+                                        Spacer()
+                                    }
+                                    .padding(.horizontal, 14)
                                     .padding(.vertical, 12)
                                     .background(
                                         RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                            .fill(active ? DuotoneDesign.appleRose.opacity(0.24) : Color.white.opacity(0.06))
+                                            .fill(active ? DuotoneDesign.cyanAccent.opacity(0.14) : Color.white.opacity(0.05))
                                             .overlay(
                                                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                                    .strokeBorder(active ? DuotoneDesign.appleRose.opacity(0.75) : Color.white.opacity(0.1), lineWidth: 1)
+                                                    .strokeBorder(active ? DuotoneDesign.cyanAccent.opacity(0.6) : Color.white.opacity(0.09), lineWidth: 0.9)
                                             )
                                     )
                                 }
@@ -91,67 +93,69 @@ struct VisualStudioSheet: View {
                         }
                     }
 
-                    // 3. Real-time Particle & Bloom Studio Sliders
+                    // 3. Real-time Particle Console Sliders
                     VStack(alignment: .leading, spacing: 14) {
                         HStack {
-                            Text("光影与粒子控制台")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(DuotoneDesign.champagne)
+                            Text("FX 粒子参数")
+                                .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                .foregroundStyle(DuotoneDesign.muted)
                             Spacer()
-                            Button("重置默认") {
-                                particleDensity = 1.05
-                                bloomIntensity = 1.15
+                            Button("重置") {
+                                particleDensity = 1.0
+                                bloomIntensity = 1.05
                                 motionSpeed = 1.0
                             }
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.6))
+                            .foregroundStyle(DuotoneDesign.cyanAccent)
                         }
 
-                        studioSlider(title: "粒子密度", value: $particleDensity, range: 0.45...1.75)
-                        studioSlider(title: "光影辉光", value: $bloomIntensity, range: 0.5...1.7)
-                        studioSlider(title: "星河流速", value: $motionSpeed, range: 0.35...1.9)
+                        studioSlider(title: "粒子粒径", value: $particleDensity, range: 0.6...1.6)
+                        studioSlider(title: "光学辉光", value: $bloomIntensity, range: 0.5...1.6)
+                        studioSlider(title: "镜头律动", value: $motionSpeed, range: 0.35...1.8)
                     }
                     .padding(16)
-                    .liquidGlassCard(cornerRadius: 20)
+                    .liquidGlassCard(cornerRadius: 18)
 
-                    // 4. MineRadio Immersive Switches
+                    // 4. Spatial Lyrics & Immersive Mode
                     VStack(spacing: 12) {
                         Toggle(isOn: $spatial3DLyrics) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("3D 空间透视歌词舞台")
+                                Text("3D 空间透视歌词")
                                     .font(.system(size: 14, weight: .semibold))
-                                Text("歌词沿景深曲面立体推进与柔光聚焦")
+                                    .foregroundStyle(DuotoneDesign.ink)
+                                Text("歌词沿三维景深缓缓浮现")
                                     .font(.system(size: 11))
-                                    .foregroundStyle(.white.opacity(0.55))
+                                    .foregroundStyle(DuotoneDesign.muted)
                             }
                         }
-                        .tint(DuotoneDesign.appleRose)
+                        .tint(DuotoneDesign.cyanAccent)
 
-                        Divider().overlay(Color.white.opacity(0.1))
+                        Divider().overlay(Color.white.opacity(0.08))
 
                         Toggle(isOn: $immersiveMode) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("纯净沉浸观演模式")
+                                Text("纯净沉浸观演")
                                     .font(.system(size: 14, weight: .semibold))
-                                Text("隐藏多余按钮与底栏，轻点屏幕随时唤回")
+                                    .foregroundStyle(DuotoneDesign.ink)
+                                Text("隐藏搜索与控制条，专注 3D 粒子现场")
                                     .font(.system(size: 11))
-                                    .foregroundStyle(.white.opacity(0.55))
+                                    .foregroundStyle(DuotoneDesign.muted)
                             }
                         }
-                        .tint(DuotoneDesign.appleRose)
+                        .tint(DuotoneDesign.cyanAccent)
                     }
                     .padding(16)
-                    .liquidGlassCard(cornerRadius: 20)
+                    .liquidGlassCard(cornerRadius: 18)
                 }
                 .padding(20)
             }
             .background(DuotoneDesign.obsidian.ignoresSafeArea())
-            .navigationTitle("视觉控制台")
+            .navigationTitle("FX 视觉控制台")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { dismiss() }
-                        .foregroundStyle(DuotoneDesign.champagne)
+                        .foregroundStyle(DuotoneDesign.cyanAccent)
                 }
             }
         }
@@ -163,14 +167,14 @@ struct VisualStudioSheet: View {
             HStack {
                 Text(title)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(DuotoneDesign.ink)
                 Spacer()
                 Text(String(format: "%.0f%%", (value.wrappedValue - range.lowerBound) / (range.upperBound - range.lowerBound) * 100))
                     .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(DuotoneDesign.champagne)
+                    .foregroundStyle(DuotoneDesign.cyanAccent)
             }
             Slider(value: value, in: range)
-                .tint(DuotoneDesign.appleRose)
+                .tint(DuotoneDesign.cyanAccent)
         }
     }
 }

@@ -2,9 +2,7 @@ import DuotoneCore
 import SwiftUI
 import UIKit
 
-/// YinDuo-inspired precision hairline magnetic scrubber:
-/// Replaces generic iOS white slider thumb with a sleek translucent track that expands smoothly
-/// on touch/drag with glowing accent progress, tap-anywhere seeking, and monospaced time readouts.
+/// Authentic MineRadio integrated hairline progress bar (`#progress-fill` with Arctic Cyan #00F5D4 -> Ice White glow).
 struct DuotoneScrubber: View {
     let currentTime: TimeInterval
     let duration: TimeInterval
@@ -29,36 +27,33 @@ struct DuotoneScrubber: View {
 
     var body: some View {
         let isDragging = dragFraction != nil
-        VStack(spacing: 6) {
+        VStack(spacing: 4) {
             GeometryReader { geo in
                 let w = max(geo.size.width, 1)
-                let trackH: CGFloat = isDragging ? 7.0 : 4.2
-                let knobD: CGFloat = isDragging ? 14.0 : 9.0
+                let trackH: CGFloat = isDragging ? 5.0 : 2.6
+                let knobD: CGFloat = isDragging ? 11.0 : 6.0
                 let fillW = max(trackH, w * displayFraction)
 
                 ZStack(alignment: .leading) {
-                    // Frosted inactive track
                     Capsule()
-                        .fill(Color.white.opacity(0.18))
+                        .fill(Color.white.opacity(0.12))
                         .frame(height: trackH)
 
-                    // Luminous champagne-to-accent active track
                     Capsule()
                         .fill(
                             LinearGradient(
-                                colors: [DuotoneDesign.champagne, accentColor, .white],
+                                colors: [DuotoneDesign.cyanAccent, DuotoneDesign.iceCyan, .white],
                                 startPoint: .leading,
                                 endPoint: .trailing
                             )
                         )
                         .frame(width: fillW, height: trackH)
-                        .shadow(color: accentColor.opacity(isDragging ? 0.85 : 0.45), radius: isDragging ? 8 : 4)
+                        .shadow(color: DuotoneDesign.cyanAccent.opacity(isDragging ? 0.8 : 0.45), radius: isDragging ? 7 : 3)
 
-                    // Precision specular micro-knob
                     Circle()
                         .fill(.white)
                         .frame(width: knobD, height: knobD)
-                        .shadow(color: accentColor.opacity(0.75), radius: isDragging ? 8 : 3)
+                        .shadow(color: DuotoneDesign.cyanAccent.opacity(0.85), radius: isDragging ? 6 : 2)
                         .offset(x: min(w - knobD, max(0, fillW - knobD * 0.5)))
                 }
                 .frame(maxHeight: .infinity)
@@ -69,8 +64,7 @@ struct DuotoneScrubber: View {
                             if dragFraction == nil {
                                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                             }
-                            let frac = min(1, max(0, value.location.x / w))
-                            dragFraction = frac
+                            dragFraction = min(1, max(0, value.location.x / w))
                         }
                         .onEnded { value in
                             let frac = min(1, max(0, value.location.x / w))
@@ -79,28 +73,28 @@ struct DuotoneScrubber: View {
                             onSeek(TimeInterval(frac) * safeDuration)
                         }
                 )
-                .animation(.spring(response: 0.25, dampingFraction: 0.8), value: isDragging)
+                .animation(.spring(response: 0.22, dampingFraction: 0.8), value: isDragging)
             }
-            .frame(height: 22)
+            .frame(height: 16)
 
             HStack {
                 Text(formatTime(displayedCurrentTime))
-                    .foregroundStyle(isDragging ? DuotoneDesign.champagne : .white.opacity(0.58))
+                    .foregroundStyle(isDragging ? DuotoneDesign.cyanAccent : DuotoneDesign.muted)
                 Spacer()
                 if let quality {
                     Text(quality.rawValue)
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
-                        .foregroundStyle(DuotoneDesign.champagne.opacity(0.88))
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(Color.white.opacity(0.09), in: Capsule())
-                        .overlay(Capsule().strokeBorder(DuotoneDesign.champagne.opacity(0.25), lineWidth: 0.6))
+                        .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                        .foregroundStyle(DuotoneDesign.champagne.opacity(0.9))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(DuotoneDesign.champagne.opacity(0.10), in: Capsule())
+                        .overlay(Capsule().strokeBorder(DuotoneDesign.champagne.opacity(0.28), lineWidth: 0.5))
                 }
                 Spacer()
                 Text(formatTime(duration))
-                    .foregroundStyle(.white.opacity(0.48))
+                    .foregroundStyle(DuotoneDesign.muted.opacity(0.8))
             }
-            .font(.system(size: 11, weight: .medium, design: .monospaced))
+            .font(.system(size: 10, weight: .medium, design: .monospaced))
         }
     }
 
@@ -110,30 +104,29 @@ struct DuotoneScrubber: View {
     }
 }
 
-/// Delicate 16-bar glowing acoustic spectrum micro-visualizer dancing with the current track.
+/// Delicate MineRadio-style Arctic Cyan micro-spectrum strip.
 struct MicroSpectrumStrip: View {
     let bands: [Float]
     let accentColor: Color
     let isPlaying: Bool
 
     var body: some View {
-        HStack(alignment: .center, spacing: 3.5) {
+        HStack(alignment: .center, spacing: 3) {
             ForEach(0..<min(16, max(bands.count, 16)), id: \.self) { idx in
                 let raw = idx < bands.count ? CGFloat(bands[idx]) : 0.1
-                let h = isPlaying ? max(3, min(18, raw * 18)) : 3
+                let h = isPlaying ? max(2.5, min(14, raw * 14)) : 2.5
                 Capsule()
                     .fill(
                         LinearGradient(
-                            colors: [DuotoneDesign.champagne.opacity(0.9), accentColor.opacity(0.85)],
+                            colors: [DuotoneDesign.cyanAccent.opacity(0.9), DuotoneDesign.iceCyan.opacity(0.65)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
                     )
-                    .frame(width: 2.5, height: h)
-                    .shadow(color: accentColor.opacity(0.45), radius: 3)
+                    .frame(width: 2, height: h)
             }
         }
-        .frame(height: 20)
+        .frame(height: 16)
         .animation(.easeOut(duration: 0.08), value: bands)
     }
 }

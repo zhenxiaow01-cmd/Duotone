@@ -1,30 +1,36 @@
 import DuotoneCore
 import SwiftUI
 
-/// Master visual stage themes combining all three luxury aesthetics requested by the user.
+/// Authentic MineRadio stage modes (14,400-particle 3D cover stage is the default hero!).
 enum VisualStageMode: String, CaseIterable, Identifiable, Codable {
-    case auraGlass = "流光液态"
-    case vinylAtelier = "精密黑胶"
-    case shaderStage = "艺术舞台"
+    case particleStage = "封面粒子"
+    case lyricsStage = "歌词舞台"
+    case vinylAtelier = "极简黑胶"
 
     var id: String { rawValue }
 
     var iconName: String {
         switch self {
-        case .auraGlass: return "sparkles.rectangle.stack"
+        case .particleStage: return "circle.grid.3x3.fill"
+        case .lyricsStage: return "quote.bubble"
         case .vinylAtelier: return "opticaldisc"
-        case .shaderStage: return "wand.and.stars"
         }
     }
 }
 
-/// Editorial design tokens for Duotone's dark obsidian × Liquid Glass luxury identity.
+/// Exact MineRadio CSS `:root` architectural palette (`public/css/index.css`):
+/// Deep cold obsidian (`#05070A`), crisp ice-white (`#E8ECEF`), cool slate (`#8A9099`),
+/// arctic cyan (`#00F5D4` / `#8FE9FF`), champagne (`#F4D28A`), and smoked dark glass.
 enum DuotoneDesign {
-    static let obsidian = Color(red: 0.035, green: 0.035, blue: 0.048)
-    static let charcoal = Color(red: 0.075, green: 0.075, blue: 0.095)
-    static let appleRose = Color(red: 0.98, green: 0.18, blue: 0.30)
-    static let neteaseVermilion = Color(red: 0.92, green: 0.10, blue: 0.18)
-    static let champagne = Color(red: 0.95, green: 0.87, blue: 0.74)
+    static let obsidian = Color(red: 0.020, green: 0.024, blue: 0.035)      // #050609 (--chill-ink / --fc-bg)
+    static let charcoal = Color(red: 0.055, green: 0.063, blue: 0.078)      // #0E1014 (--fc-paper)
+    static let ink = Color(red: 0.910, green: 0.925, blue: 0.937)           // #E8ECEF (--fc-ink)
+    static let muted = Color(red: 0.541, green: 0.565, blue: 0.600)         // #8A9099 (--fc-muted)
+    static let cyanAccent = Color(red: 0.000, green: 0.961, blue: 0.831)    // #00F5D4 (--home-accent)
+    static let iceCyan = Color(red: 0.561, green: 0.914, blue: 1.000)       // #8FE9FF (--chill-cyan)
+    static let champagne = Color(red: 0.957, green: 0.824, blue: 0.541)     // #F4D28A (--champagne)
+    static let appleRose = Color(red: 0.96, green: 0.28, blue: 0.40)        // Restrained AM dot
+    static let neteaseVermilion = Color(red: 0.85, green: 0.36, blue: 0.40) // MineRadio --source-netease (#d95b67)
 
     static func platformColor(_ platform: MusicPlatform) -> Color {
         switch platform {
@@ -34,53 +40,41 @@ enum DuotoneDesign {
     }
 }
 
-/// Cross-version Liquid Glass surface modifier:
-/// Uses native iOS 26/27 `.glassEffect(...)` when available, with a hand-crafted specular glass fallback on iOS 17-25.
+/// Authentic MineRadio Smoked Obsidian Glass (`rgba(8, 12, 16, 0.64)` + razor-thin `rgba(255,255,255,0.13)` rim).
+/// Crisp, dark, and ultra-minimal — never washed-out or gaudy!
 struct LiquidGlassCardModifier: ViewModifier {
     var cornerRadius: CGFloat
     var tint: Color?
     var interactive: Bool
 
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content
-                .glassEffect(
-                    (tint != nil ? Glass.regular.tint(tint!.opacity(0.22)) : Glass.regular)
-                        .interactive(interactive),
-                    in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                )
-        } else {
-            fallbackGlass(content)
-        }
-    }
-
-    @ViewBuilder
-    private func fallbackGlass(_ content: Content) -> some View {
         content
             .background {
                 ZStack {
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(.ultraThinMaterial)
+                        .fill(Color(red: 0.031, green: 0.047, blue: 0.063).opacity(0.72))
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(.ultraThinMaterial.opacity(0.45))
                     if let tint {
                         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                            .fill(tint.opacity(0.10))
+                            .fill(tint.opacity(0.045))
                     }
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .strokeBorder(
                             LinearGradient(
                                 colors: [
-                                    Color.white.opacity(0.32),
-                                    Color.white.opacity(0.08),
-                                    Color.white.opacity(0.16)
+                                    Color.white.opacity(0.20),
+                                    Color.white.opacity(0.06),
+                                    DuotoneDesign.cyanAccent.opacity(0.10)
                                 ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
+                                startPoint: .top,
+                                endPoint: .bottom
                             ),
-                            lineWidth: 0.85
+                            lineWidth: 0.8
                         )
                 }
             }
-            .shadow(color: .black.opacity(0.36), radius: 18, x: 0, y: 10)
+            .shadow(color: .black.opacity(0.48), radius: 22, x: 0, y: 12)
     }
 }
 
@@ -88,38 +82,24 @@ struct LiquidGlassCapsuleModifier: ViewModifier {
     var tint: Color?
 
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.glassEffect(
-                (tint != nil ? Glass.regular.tint(tint!.opacity(0.24)) : Glass.regular).interactive(true),
-                in: Capsule()
-            )
-        } else {
-            fallbackCapsule(content)
-        }
-    }
-
-    @ViewBuilder
-    private func fallbackCapsule(_ content: Content) -> some View {
         content
             .background {
                 Capsule()
-                    .fill(.ultraThinMaterial)
-                    .overlay(
-                        Capsule()
-                            .fill((tint ?? .clear).opacity(tint == nil ? 0 : 0.14))
-                    )
+                    .fill(Color(red: 0.031, green: 0.047, blue: 0.063).opacity(0.68))
+                    .overlay(Capsule().fill(.ultraThinMaterial.opacity(0.40)))
                     .overlay(
                         Capsule()
                             .strokeBorder(
                                 LinearGradient(
-                                    colors: [.white.opacity(0.34), .white.opacity(0.08)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
+                                    colors: [.white.opacity(0.22), .white.opacity(0.07)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
                                 ),
-                                lineWidth: 0.8
+                                lineWidth: 0.75
                             )
                     )
             }
+            .shadow(color: .black.opacity(0.35), radius: 12, x: 0, y: 6)
     }
 }
 
@@ -133,7 +113,7 @@ extension View {
     }
 }
 
-/// Subtle, refined source dot + short label indicating Apple Music vs NetEase Cloud Music.
+/// Minimalist MineRadio-style source badge (subtle dot + mono tag).
 struct PlatformBadge: View {
     let platform: MusicPlatform
     var compact: Bool = false
@@ -142,16 +122,16 @@ struct PlatformBadge: View {
         HStack(spacing: 4) {
             Circle()
                 .fill(DuotoneDesign.platformColor(platform))
-                .frame(width: 6, height: 6)
-                .shadow(color: DuotoneDesign.platformColor(platform).opacity(0.75), radius: 3)
+                .frame(width: 5.5, height: 5.5)
             if !compact {
                 Text(platform.shortTag)
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.78))
+                    .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(DuotoneDesign.ink.opacity(0.75))
             }
         }
-        .padding(.horizontal, compact ? 5 : 7)
-        .padding(.vertical, 3)
-        .background(Color.white.opacity(0.08), in: Capsule())
+        .padding(.horizontal, compact ? 4 : 6)
+        .padding(.vertical, 2.5)
+        .background(Color.white.opacity(0.07), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5))
     }
 }

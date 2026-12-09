@@ -142,7 +142,7 @@ struct SettingsView: View {
                 }
 
                 Section("关于双韵 Duotone") {
-                    LabeledContent("版本", value: "2.1.1 (iOS 27.2 / iPhone Duo)")
+                    LabeledContent("版本", value: "3.0.0 (MineRadio × iPhone Duo)")
                     LabeledContent("免责声明", value: "个人学习自用，凭证仅存本机")
                 }
             }
