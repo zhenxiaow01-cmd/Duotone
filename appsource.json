@@ -1,21 +1,21 @@
 {
   "name": "双韵 Duotone 官方源",
   "identifier": "com.duotone.source",
-  "subtitle": "Apple Music × 网易云双源无损 · 真 FFT 实时频谱 & 10 段参量 EQ · MineRadio 3D 粒子 · iPhone Duo 全形态",
+  "subtitle": "Apple Music × 网易云双源无损 · 真灵动岛实时歌词 & 桌面黑胶小组件 · 真 FFT & 10 段 EQ",
   "iconURL": "https://raw.githubusercontent.com/zhenxiaow01-cmd/Duotone/main/App/Assets.xcassets/AppIcon.appiconset/AppIcon-Default.png",
   "apps": [
     {
       "name": "双韵",
       "bundleIdentifier": "com.duotone.music",
       "developerName": "Duotone",
-      "version": "5.0.0",
-      "versionDate": "2026-12-09",
-      "versionDescription": "v5.0.0 发烧音频 × AI 导演 × 灵动岛歌词旗舰版：1) 真·音频实时 vDSP FFT 频谱驱动——通过 MTAudioProcessingTap 采集原生无损 FLAC/Hi-Res PCM 音频流，64 段频谱环、14,400 点 3D 封面粒子与声景地形真正随鼓点低音实时跳动；2) 发烧级 10 段参量均衡器（EQ）+ M/S 声场增强（内置原声直出/人声毒物/黑胶暖声/深夜低音/现场厅堂 5 大预设 + 10 段自由调音 + 软限幅防破音）；3) AI 歌单导演台重磅升级——彻底修复 DeepSeek 排歌 JSON 解析与截断，新增「AI 懂你补歌（跨 Apple Music & 网易云自动检索一键加入）」与「3x 高清黑胶情绪曲线分享海报」导出；4) 锁屏/灵动岛/车载蓝牙实时同步歌词 + 全新「iPhone Duo 桌面黑胶时钟 & 实时歌词摆件模式」；5) 自动聚合网易云红心到「双韵红心收藏」、歌词舞台首帧秒居中、双击舞台红心/长按沉浸/横滑切歌、全局统一 MineRadio 青金黑曜石质感。",
-      "downloadURL": "https://github.com/zhenxiaow01-cmd/Duotone/releases/download/v5.0.0/Duotone-unsigned.ipa",
-      "localizedDescription": "专为 iPhone Duo 折叠屏与 iOS 27.2 打造的 Apple Music × 网易云双源无损音乐播放器，融合真 FFT 音频驱动、10 段发烧 EQ、MineRadio 3D 粒子舞台与 AI 歌单导演。",
+      "version": "5.1.0",
+      "versionDate": "2026-12-10",
+      "versionDescription": "v5.1.0 真·灵动岛实时歌词 + 桌面黑胶小组件 + 一键时钟摆件版：1) 全新原生 ActivityKit 灵动岛与锁屏实时活动扩展（DuotoneWidgets.appex，零受限 App Group 权限依赖），播放时直接在灵动岛胶囊、展开岛与锁屏卡片实时滚动当前歌词、双语翻译与无损进度条；2) 新增原生 iOS 桌面 / 锁屏黑胶时钟与歌词小组件（支持小号、中号及锁屏矩形），轻点小组件直接唤醒全屏黑胶时钟摆件；3) 主界面顶栏直接新增「时钟」快捷按钮，一键进入 iPhone Duo 桌面黑胶时钟 & 实时歌词摆件模式，设置页同步显示灵动岛实时状态诊断。",
+      "downloadURL": "https://github.com/zhenxiaow01-cmd/Duotone/releases/download/v5.1.0/Duotone-unsigned.ipa",
+      "localizedDescription": "专为 iPhone Duo 折叠屏与 iOS 27.2 打造的 Apple Music × 网易云双源无损音乐播放器，原生支持灵动岛实时歌词、桌面黑胶小组件、真 FFT 音频驱动、10 段发烧 EQ 与 AI 歌单导演。",
       "iconURL": "https://raw.githubusercontent.com/zhenxiaow01-cmd/Duotone/main/App/Assets.xcassets/AppIcon.appiconset/AppIcon-Default.png",
       "tintColor": "00F5D4",
-      "size": 7920000
+      "size": 8150000
     }
   ]
 }

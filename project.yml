@@ -13,6 +13,38 @@ packages:
     path: Packages/DuotoneShaders
 
 targets:
+  DuotoneWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+        excludes:
+          - "**/*.md"
+    dependencies:
+      - package: DuotoneCore
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+      - sdk: ActivityKit.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.duotone.music.widgets
+        MARKETING_VERSION: "5.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+        DEVELOPMENT_TEAM: ""
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: 双韵灵动岛
+        SKIP_INSTALL: YES
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: 双韵灵动岛
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+
   Duotone:
     type: application
     platform: iOS
@@ -23,10 +55,12 @@ targets:
     dependencies:
       - package: DuotoneCore
       - package: DuotoneShaders
+      - target: DuotoneWidgets
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.duotone.music
-        MARKETING_VERSION: "5.0.0"
+        MARKETING_VERSION: "5.1.0"
         CURRENT_PROJECT_VERSION: "1"
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -49,6 +83,12 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: 双韵
+        NSSupportsLiveActivities: true
+        NSSupportsLiveActivitiesFrequentUpdates: true
+        CFBundleURLTypes:
+          - CFBundleURLName: com.duotone.music
+            CFBundleURLSchemes:
+              - duotone
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         UIBackgroundModes:

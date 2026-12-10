@@ -321,6 +321,11 @@ struct DuotoneRootView: View {
         .fullScreenCover(isPresented: $showDeskWidget) {
             DuoDeskWidgetView(player: player, artwork: colorExtractor.artworkImage)
         }
+        .onOpenURL { url in
+            if url.scheme == "duotone" && url.host == "desk-widget" {
+                showDeskWidget = true
+            }
+        }
         .sheet(item: $trackForPlaylistSheet) { track in
             AddToPlaylistSheet(track: track, libraryVM: libraryVM)
         }
@@ -600,6 +605,19 @@ struct DuotoneRootView: View {
                 }
                 .buttonStyle(.plain)
             }
+
+            // 1-Tap iPhone Duo Desk Clock & Live Lyrics Widget Mode
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                showDeskWidget = true
+            } label: {
+                Image(systemName: "clock")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(DuotoneDesign.champagne)
+                    .frame(width: 34, height: 34)
+                    .liquidGlassCapsule()
+            }
+            .buttonStyle(.plain)
 
             // FX Visual Console Button
             Button {

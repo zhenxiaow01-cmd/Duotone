@@ -7,6 +7,7 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var libraryVM: LibraryViewModel
     @ObservedObject var player = UnifiedPlayerController.shared
+    @ObservedObject var liveActivity = LiveActivityLyricManager.shared
     @Binding var stageMode: VisualStageMode
     @Binding var shaderPreset: ShaderStagePreset
     @Binding var showLoginSheet: Bool
@@ -157,9 +158,9 @@ struct SettingsView: View {
                     )) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("锁屏 / 灵动岛实时歌词")
-                            Text("自动在锁屏、灵动岛与车载蓝牙同步显示当前句歌词与翻译")
+                            Text(liveActivity.statusSummary)
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(liveActivity.isActive ? DuotoneDesign.cyanAccent : .secondary)
                         }
                     }
                     .tint(DuotoneDesign.cyanAccent)
@@ -203,7 +204,7 @@ struct SettingsView: View {
                 }
 
                 Section("关于双韵 Duotone") {
-                    LabeledContent("版本", value: "5.0.0 (真FFT频谱 × 10段EQ × AI补歌海报 × 锁屏歌词)")
+                    LabeledContent("版本", value: "5.1.0 (真灵动岛 ActivityKit 歌词 × 桌面小组件 × 1键黑胶时钟)")
                     LabeledContent("免责声明", value: "个人学习自用，凭证仅存本机")
                 }
             }

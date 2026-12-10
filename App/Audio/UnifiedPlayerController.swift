@@ -723,29 +723,49 @@ final class UnifiedPlayerController: ObservableObject {
         guard let track = currentTrack else {
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             lastNowPlayingLyricIndex = nil
+            LiveActivityLyricManager.shared.endAll()
             return
         }
 
         var displayTitle = track.title
         var displayArtist = track.artist
         var displayAlbum = track.album
+        var activeLineText = ""
+        var activeTransText = ""
+        var nextLineText = ""
 
-        // Sideload-safe Lock Screen, Dynamic Island, CarPlay & Bluetooth real-time lyrics!
-        if lockScreenLiveLyrics,
-           isPlaying,
-           let idx = LyricsParser.activeLineIndex(in: lyrics, at: currentTime),
+        if let idx = LyricsParser.activeLineIndex(in: lyrics, at: currentTime),
            idx < lyrics.count {
             let line = lyrics[idx]
-            if !line.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                displayTitle = "♪ \(line.text)"
-                if let trans = line.translation, !trans.isEmpty {
-                    displayArtist = "\(trans) · \(track.title)"
+            activeLineText = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            activeTransText = line.translation ?? ""
+            if idx + 1 < lyrics.count {
+                nextLineText = lyrics[idx + 1].text.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            // Sideload-safe Lock Screen, StandBy, CarPlay & Bluetooth real-time lyrics
+            if lockScreenLiveLyrics, isPlaying, !activeLineText.isEmpty {
+                displayTitle = "♪ \(activeLineText)"
+                if !activeTransText.isEmpty {
+                    displayArtist = "\(activeTransText) · \(track.title)"
                 } else {
                     displayArtist = "\(track.title) · \(track.artist)"
                 }
                 displayAlbum = track.artist
             }
         }
+
+        // Sync true ActivityKit Dynamic Island + Lock Screen Live Activity & Home Screen Widget!
+        LiveActivityLyricManager.shared.sync(
+            track: track,
+            lyricLine: activeLineText,
+            translation: activeTransText,
+            nextLyricLine: nextLineText,
+            qualityBadge: activeQualityLabel ?? track.quality.rawValue,
+            isPlaying: isPlaying,
+            currentTime: currentTime,
+            duration: duration > 0 ? duration : track.duration,
+            enabled: lockScreenLiveLyrics
+        )
 
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: displayTitle,
