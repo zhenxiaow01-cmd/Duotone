@@ -8,6 +8,7 @@ struct SettingsView: View {
     @ObservedObject var libraryVM: LibraryViewModel
     @ObservedObject var player = UnifiedPlayerController.shared
     @ObservedObject var liveActivity = LiveActivityLyricManager.shared
+    @ObservedObject var pipLyrics = PiPLyricsController.shared
     @Binding var stageMode: VisualStageMode
     @Binding var shaderPreset: ShaderStagePreset
     @Binding var showLoginSheet: Bool
@@ -164,6 +165,29 @@ struct SettingsView: View {
                         }
                     }
                     .tint(DuotoneDesign.cyanAccent)
+
+                    Button {
+                        pipLyrics.toggleFloatingLyrics()
+                    } label: {
+                        HStack {
+                            Label("桌面悬浮歌词（画中画常驻）", systemImage: pipLyrics.isActive ? "pip.exit" : "pip.enter")
+                                .foregroundStyle(DuotoneDesign.ink)
+                            Spacer()
+                            Text(pipLyrics.isActive ? "悬浮中" : "立即开启")
+                                .font(.caption.bold())
+                                .foregroundStyle(DuotoneDesign.cyanAccent)
+                        }
+                    }
+
+                    Toggle(isOn: $pipLyrics.autoStartOnBackground) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("退回桌面自动弹出悬浮歌词")
+                            Text("开启后切回主屏或微信自动悬浮实时滚动歌词，无需长按灵动岛")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .tint(DuotoneDesign.cyanAccent)
                     Picker("最高音质档位（自动向下兼容）", selection: $player.preferredNetEaseQuality) {
                         Text("超清母带 Master (24bit/192kHz)").tag("jymaster")
                         Text("Hi-Res 无损 (24bit/96kHz)").tag("hires")
@@ -204,7 +228,7 @@ struct SettingsView: View {
                 }
 
                 Section("关于双韵 Duotone") {
-                    LabeledContent("版本", value: "5.1.0 (真灵动岛 ActivityKit 歌词 × 桌面小组件 × 1键黑胶时钟)")
+                    LabeledContent("版本", value: "5.2.0 (画中画桌面悬浮歌词 × 高级黑胶唱片套时钟)")
                     LabeledContent("免责声明", value: "个人学习自用，凭证仅存本机")
                 }
             }

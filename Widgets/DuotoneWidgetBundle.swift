@@ -188,9 +188,18 @@ struct DuotoneLyricsLiveActivity: Widget {
                     .lineLimit(1)
                     .frame(maxWidth: 118, alignment: .trailing)
             } minimal: {
-                Image(systemName: "opticaldisc")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(WidgetPalette.cyan)
+                let mini = minimalLyricChar(from: context.state)
+                if !mini.isEmpty {
+                    Text(mini)
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .foregroundStyle(WidgetPalette.cyan)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                } else {
+                    Image(systemName: "opticaldisc")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(WidgetPalette.cyan)
+                }
             }
             .keylineTint(WidgetPalette.cyan)
             .widgetURL(URL(string: "duotone://player"))
@@ -203,6 +212,14 @@ struct DuotoneLyricsLiveActivity: Widget {
             return raw
         }
         return state.trackTitle
+    }
+
+    private func minimalLyricChar(from state: DuotoneLyricsAttributes.ContentState) -> String {
+        let cleaned = state.lyricLine
+            .replacingOccurrences(of: "♪", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return "" }
+        return String(cleaned.prefix(2))
     }
 }
 
@@ -306,35 +323,54 @@ struct DuotoneVinylClockWidgetView: View {
             .widgetURL(URL(string: "duotone://desk-widget"))
 
         default:
-            // Medium / Large MineRadio Obsidian Glass Vinyl Clock & Lyrics Widget
+            // Medium / Large Luxury Album Sleeve + Peeking Grooved Vinyl Clock Widget
             HStack(spacing: 16) {
-                ZStack {
+                ZStack(alignment: .leading) {
                     Circle()
                         .fill(
                             RadialGradient(
-                                colors: [WidgetPalette.charcoal, .black],
+                                colors: [Color(white: 0.14), Color(white: 0.04), .black],
                                 center: .center,
                                 startRadius: 8,
-                                endRadius: 48
+                                endRadius: 42
                             )
                         )
-                        .frame(width: 88, height: 88)
-                        .overlay(Circle().strokeBorder(WidgetPalette.cyan.opacity(0.55), lineWidth: 1.4))
-                    Circle()
-                        .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.7)
-                        .frame(width: 62, height: 62)
-                    Image(systemName: "opticaldisc")
-                        .font(.system(size: 32, weight: .ultraLight))
-                        .foregroundStyle(WidgetPalette.cyan)
-                    Circle()
-                        .fill(WidgetPalette.obsidian)
-                        .frame(width: 12, height: 12)
+                        .frame(width: 78, height: 78)
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8))
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.06), lineWidth: 0.6).frame(width: 58, height: 58))
+                        .offset(x: 24)
+
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [WidgetPalette.charcoal, WidgetPalette.obsidian],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .frame(width: 82, height: 82)
+                        .overlay(
+                            VStack(spacing: 4) {
+                                Image(systemName: "waveform")
+                                    .font(.system(size: 22, weight: .light))
+                                    .foregroundStyle(WidgetPalette.cyan)
+                                Text("DUOTONE")
+                                    .font(.system(size: 8, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(WidgetPalette.champagne.opacity(0.85))
+                            }
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.9)
+                        )
+                        .shadow(color: .black.opacity(0.55), radius: 10, y: 4)
                 }
+                .frame(width: 104, height: 84, alignment: .leading)
 
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
                         Text(entry.date, style: .time)
-                            .font(.system(size: 30, weight: .thin, design: .rounded))
+                            .font(.system(size: 30, weight: .semibold, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(WidgetPalette.ink)
                         Spacer()

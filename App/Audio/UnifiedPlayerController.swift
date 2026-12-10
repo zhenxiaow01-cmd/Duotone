@@ -767,6 +767,21 @@ final class UnifiedPlayerController: ObservableObject {
             enabled: lockScreenLiveLyrics
         )
 
+        // Sync native iOS Picture-in-Picture Floating Desktop Lyrics Bar (no long-press required!)
+        let progress = (duration > 1 ? duration : track.duration) > 1
+            ? currentTime / (duration > 1 ? duration : track.duration)
+            : 0
+        PiPLyricsController.shared.update(
+            trackTitle: track.title,
+            artist: track.artist,
+            lyricLine: activeLineText,
+            translation: activeTransText,
+            nextLyricLine: nextLineText,
+            qualityBadge: activeQualityLabel ?? track.quality.rawValue,
+            isPlaying: isPlaying,
+            progress: progress
+        )
+
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: displayTitle,
             MPMediaItemPropertyArtist: displayArtist,

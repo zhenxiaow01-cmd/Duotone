@@ -29,6 +29,7 @@ enum InspectorTab: String, CaseIterable, Identifiable {
 /// - Half-Folded Tabletop: VStack strictly split at physical hinge crease (Upper 3D Cinema | Lower Console + Panel)
 struct DuotoneRootView: View {
     @StateObject private var player = UnifiedPlayerController.shared
+    @ObservedObject private var pipLyrics = PiPLyricsController.shared
     @StateObject private var libraryVM = LibraryViewModel()
     @StateObject private var colorExtractor = AlbumColorExtractor()
     @ObservedObject private var tilt = GlassTiltMotion.shared
@@ -162,10 +163,15 @@ struct DuotoneRootView: View {
                 DuotoneDesign.obsidian
                     .ignoresSafeArea()
 
-                // 1. Persistent 1x1 Apple Music Web Engine host
+                // 1. Persistent 1x1 Apple Music Web Engine host & invisible PiP floating lyrics layer host
                 AppleMusicHiddenHostView(bridge: player.appleBridge)
                     .frame(width: 1, height: 1)
                     .opacity(0.01)
+                    .allowsHitTesting(false)
+
+                PiPLyricsHostView(controller: pipLyrics)
+                    .frame(width: 320, height: 68)
+                    .opacity(0.001)
                     .allowsHitTesting(false)
 
                 // 2. True Edge-to-Edge Adaptive HStack/VStack Layout with Embedded Dead-Center 120Hz Metal Stage!
@@ -812,6 +818,17 @@ struct DuotoneRootView: View {
 
                 Spacer()
 
+                // 1-Tap Native PiP Floating Desktop Lyrics (always-visible over Home Screen & any app!)
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    pipLyrics.toggleFloatingLyrics()
+                } label: {
+                    Image(systemName: pipLyrics.isActive ? "pip.exit" : "pip.enter")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(pipLyrics.isActive ? DuotoneDesign.cyanAccent : DuotoneDesign.muted)
+                        .frame(width: 30, height: 32)
+                }
+
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
@@ -821,7 +838,7 @@ struct DuotoneRootView: View {
                     Text("词")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(stageMode.wrappedValue == .lyricsStage ? DuotoneDesign.cyanAccent : DuotoneDesign.muted)
-                        .frame(width: 32, height: 32)
+                        .frame(width: 30, height: 32)
                 }
 
                 Button {

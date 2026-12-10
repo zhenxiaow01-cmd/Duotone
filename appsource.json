@@ -1,21 +1,21 @@
 {
   "name": "双韵 Duotone 官方源",
   "identifier": "com.duotone.source",
-  "subtitle": "Apple Music × 网易云双源无损 · 真灵动岛实时歌词 & 桌面黑胶小组件 · 真 FFT & 10 段 EQ",
+  "subtitle": "Apple Music × 网易云双源无损 · 画中画桌面悬浮歌词 · 豪华唱片套黑胶时钟 · 真 FFT & 10 段 EQ",
   "iconURL": "https://raw.githubusercontent.com/zhenxiaow01-cmd/Duotone/main/App/Assets.xcassets/AppIcon.appiconset/AppIcon-Default.png",
   "apps": [
     {
       "name": "双韵",
       "bundleIdentifier": "com.duotone.music",
       "developerName": "Duotone",
-      "version": "5.1.0",
+      "version": "5.2.0",
       "versionDate": "2026-12-10",
-      "versionDescription": "v5.1.0 真·灵动岛实时歌词 + 桌面黑胶小组件 + 一键时钟摆件版：1) 全新原生 ActivityKit 灵动岛与锁屏实时活动扩展（DuotoneWidgets.appex，零受限 App Group 权限依赖），播放时直接在灵动岛胶囊、展开岛与锁屏卡片实时滚动当前歌词、双语翻译与无损进度条；2) 新增原生 iOS 桌面 / 锁屏黑胶时钟与歌词小组件（支持小号、中号及锁屏矩形），轻点小组件直接唤醒全屏黑胶时钟摆件；3) 主界面顶栏直接新增「时钟」快捷按钮，一键进入 iPhone Duo 桌面黑胶时钟 & 实时歌词摆件模式，设置页同步显示灵动岛实时状态诊断。",
-      "downloadURL": "https://github.com/zhenxiaow01-cmd/Duotone/releases/download/v5.1.0/Duotone-unsigned.ipa",
-      "localizedDescription": "专为 iPhone Duo 折叠屏与 iOS 27.2 打造的 Apple Music × 网易云双源无损音乐播放器，原生支持灵动岛实时歌词、桌面黑胶小组件、真 FFT 音频驱动、10 段发烧 EQ 与 AI 歌单导演。",
+      "versionDescription": "v5.2.0 画中画常驻桌面悬浮歌词 + 豪华黑胶唱片套时钟大改版：1) 新增原生 AVKit 画中画桌面悬浮歌词条（底栏一键开启，或设置开启「退回桌面自动弹出」），直接悬浮在主屏、微信或任何 App 上实时滚动歌词与翻译，彻底告别必须长按灵动岛才能看词；2) 彻底重做 iPhone Duo 黑胶时钟摆件——实景封面光影氛围背景 + 玻璃质感唱片套与侧滑微纹旋转黑胶（绝不挡歌手脸！）+ 3 套轻点秒切风格（唱片套/苹果待机大时钟/精密黑胶盘）+ 中文本地日期 + 上中下三行沉浸歌词 + 32 段极细发丝频谱；3) 优化灵动岛微缩态与桌面黑胶小组件视觉。",
+      "downloadURL": "https://github.com/zhenxiaow01-cmd/Duotone/releases/download/v5.2.0/Duotone-unsigned.ipa",
+      "localizedDescription": "专为 iPhone Duo 折叠屏与 iOS 27.2 打造的 Apple Music × 网易云双源无损音乐播放器，支持画中画常驻桌面悬浮歌词、豪华唱片套黑胶时钟、真 FFT 音频驱动与 AI 歌单导演。",
       "iconURL": "https://raw.githubusercontent.com/zhenxiaow01-cmd/Duotone/main/App/Assets.xcassets/AppIcon.appiconset/AppIcon-Default.png",
       "tintColor": "00F5D4",
-      "size": 8150000
+      "size": 8300000
     }
   ]
 }
